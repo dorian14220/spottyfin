@@ -73,6 +73,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;heigh
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--s2);padding:10px 18px;border-radius:99px;z-index:30;box-shadow:0 6px 20px #0008}
 #upd{display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--s2)}
 #upd span{flex:1}
+.nat #bk,.nat #cl{display:none}
 </style>
 </head>
 <body>
@@ -131,7 +132,7 @@ function shell(){
 function tabs(){
   const T=[["tracks","Titres"],["albums","Albums"],["artists","Artistes"],["playlists","Playlists"],["search","Recherche"]];
   $("#tabs").innerHTML=T.map(([k,l])=>`<button class="tab ${St.tab===k&&!St.view?"on":""}" data-k="${k}">${l}</button>`).join("");
-  $("#tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>{St.view=null;St.tab=b.dataset.k;tabs();go(b.dataset.k)});
+  $("#tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>switchTab(b.dataset.k));
 }
 const q=(o)=>"?"+new URLSearchParams({...o,userId:cfg.uid}).toString();
 const main=()=>$("#main");
@@ -169,7 +170,7 @@ async function doSearch(s){
   }catch(e){fail(e)}
 }
 
-async function open(type,id){
+async function openView(type,id){
   St.view={type,id};tabs();loading();
   try{
     const meta=await api(`/Users/${cfg.uid}/Items/${id}`);
@@ -190,7 +191,7 @@ function detail(m,type,tracks,albums){
   }else if(albums.length)h+=`<div class="grid" style="margin-top:14px">${albums.map(a=>`<button class="card" data-id="${a.Id}">${a.ImageTags&&a.ImageTags.Primary?`<img loading="lazy" src="${img(a.Id)}" alt="">`:'<div class="ph"></div>'}<p>${esc(a.Name)}</p><small>${a.ProductionYear||""}</small></button>`).join("")}</div>`;
   else h+='<p class="empty">Aucun titre.</p>';
   main().innerHTML=h;
-  $("#bk").onclick=()=>{St.view=null;tabs();go(St.tab)};
+  $("#bk").onclick=()=>history.back();
   bindTrk(main(),tracks);
   main().querySelectorAll(".card").forEach(c=>c.onclick=()=>open("album",c.dataset.id));
   if($("#pa")){$("#pa").onclick=()=>play(tracks,0);$("#ps").onclick=()=>{St.shuffle=true;play(tracks,Math.floor(Math.random()*tracks.length))}}
@@ -231,7 +232,7 @@ function syncMini(){
   $("#mi").src=img(t.AlbumId||t.Id,100);$("#mt").textContent=t.Name;$("#ma").textContent=artOf(t);
   $("#mp").textContent=au.paused?"▶":"⏸";
 }
-function openFull(){if(St.i<0)return;full.classList.add("open");renderFull()}
+function openFull(){if(St.i<0)return;if(!full.classList.contains("open"))pushLayer(()=>full.classList.remove("open"));full.classList.add("open");renderFull()}
 function renderFull(){
   if(!full.classList.contains("open"))return;
   const t=St.queue[St.i];if(!t)return;
@@ -245,7 +246,7 @@ function renderFull(){
   <button class="ic ${St.rep?"on":""}" id="rp" aria-label="Répéter">${St.rep===2?"🔂":"🔁"}</button></div>
   <button class="btn" id="fa" style="align-self:center;margin:4px 0">＋ Ajouter à une playlist</button><h3 style="margin:14px 0 4px">File d'attente</h3>
   ${St.queue.map((x,i)=>`<button class="row ${i===St.i?"cur":""}" data-i="${i}"><div class="t"><span>${esc(x.Name)}</span><span class="sub">${esc(artOf(x))}</span></div><time>${dur(x.RunTimeTicks)}</time></button>`).join("")}`;
-  $("#cl").onclick=()=>full.classList.remove("open");
+  $("#cl").onclick=()=>history.back();
   $("#fa").onclick=()=>addSheet(t.Id,t.Name);swipe($("#cover"));
   $("#pb").onclick=toggle;$("#nx").onclick=()=>next();$("#pv").onclick=prev;
   $("#sh").onclick=()=>{St.shuffle=!St.shuffle;renderFull()};
@@ -288,8 +289,8 @@ function toast(m){const o=document.createElement("div");o.id="toast";o.textConte
 async function addSheet(id,name){
   const s=document.createElement("div");s.id="sheet";
   s.innerHTML=`<div class="sh"><h3>Ajouter « ${esc(name)} »</h3><div id="pl"><p class="sub">Chargement…</p></div><div class="np"><input id="nn" placeholder="Nouvelle playlist"><button class="btn p" id="nc">Créer</button></div><button class="btn" id="sx">Annuler</button></div>`;
-  document.body.appendChild(s);
-  const close=()=>s.remove();s.onclick=(e)=>{if(e.target===s)close()};s.querySelector("#sx").onclick=close;
+  document.body.appendChild(s);pushLayer(()=>s.remove());
+  const close=()=>history.back();s.onclick=(e)=>{if(e.target===s)close()};s.querySelector("#sx").onclick=close;
   s.querySelector("#nc").onclick=async()=>{
     const n=s.querySelector("#nn").value.trim();if(!n)return;
     try{await api("/Playlists",{method:"POST",body:JSON.stringify({Name:n,Ids:[id],UserId:cfg.uid,MediaType:"Audio"})});close();toast("Playlist « "+n+" » créée")}catch(e){toast("Échec de la création")}
@@ -334,7 +335,15 @@ function msPos(){
   const H={play:()=>au.play(),pause:()=>au.pause(),previoustrack:()=>prev(),nexttrack:()=>next(),seekto:(d)=>{if(d&&d.seekTime!=null)au.currentTime=d.seekTime}};
   for(const a in H){if(MS)MS.setActionHandler({action:a},H[a]).catch(()=>{});else if("mediaSession"in navigator)try{navigator.mediaSession.setActionHandler(a,H[a])}catch(e){}}
 })();
-function askNotif(){if(isNat&&N.LocalNotifications&&!cfg.np){cfg.np=1;save();N.LocalNotifications.requestPermissions().catch(()=>{})}}
+let nw=false;
+async function askNotif(){
+  if(!isNat||!N.LocalNotifications)return;
+  try{
+    let p=await N.LocalNotifications.checkPermissions();
+    if(p.display==="prompt"||p.display==="prompt-with-rationale")p=await N.LocalNotifications.requestPermissions();
+    if(p.display==="denied"&&!nw){nw=true;toast("Notifications bloquées : active-les dans Paramètres, Applications, Spottyfin")}
+  }catch(e){}
+}
 const BUILD=parseInt("__BUILD__")||0,REPO="dorian14220/spottyfin";
 async function checkUpdate(){
   if(!BUILD)return;
@@ -348,6 +357,31 @@ async function checkUpdate(){
     $("#ux").onclick=()=>b.remove();
     $("#ub").onclick=()=>{const u=a.browser_download_url;(N.Browser?N.Browser.open({url:u}):Promise.reject()).catch(()=>{location.href=u})};
   }catch(e){}
+}
+
+/* Bouton retour Android : une étape en arrière à chaque appui */
+St.layers=[];St.stack=[];St.pendingTab=null;
+function pushLayer(f,detail){St.layers.push({f,detail:!!detail});history.pushState({d:St.layers.length},"")}
+function render(){if(St.view)openView(St.view.type,St.view.id);else{tabs();go(St.tab)}}
+function open(type,id){
+  if(St.view)St.stack.push(St.view);
+  pushLayer(()=>{St.view=St.stack.pop()||null},true);
+  openView(type,id);
+}
+function switchTab(k){
+  const dl=St.layers.filter(l=>l.detail).length;
+  if(dl){St.pendingTab=k;history.go(-dl)}
+  else{St.view=null;St.stack=[];St.tab=k;tabs();go(k)}
+}
+window.addEventListener("popstate",()=>{
+  const target=(history.state&&history.state.d)||0;let rd=false;
+  while(St.layers.length>target){const l=St.layers.pop();l.f();if(l.detail)rd=true}
+  if(St.pendingTab){St.tab=St.pendingTab;St.pendingTab=null;St.view=null;St.stack=[];rd=true}
+  if(rd)render();
+});
+if(isNat){
+  document.body.classList.add("nat");
+  if(N.App)N.App.addListener("backButton",()=>{if(St.layers.length)history.back();else N.App.minimizeApp()});
 }
 
 if(cfg.token&&cfg.url&&cfg.uid)shell();else loginView();
