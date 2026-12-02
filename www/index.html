@@ -122,15 +122,15 @@ function loginView(msg=""){
 }
 
 function shell(){
-  app.innerHTML=`<header><h1>Spotty<b>fin</b></h1><button class="ic" id="so" title="Déconnexion" aria-label="Déconnexion">⏻</button></header>
+  app.innerHTML=`<header><h1>Spotty<b>fin</b></h1><button class="ic" id="dg" aria-label="Diagnostic">?</button><button class="ic" id="so" title="Déconnexion" aria-label="Déconnexion">⏻</button></header>
   <nav class="tabs" id="tabs"></nav><main id="main"></main>
   <div id="mini" role="button" tabindex="0" aria-label="Ouvrir le lecteur"><img id="mi" alt=""><div class="t"><span id="mt"></span><span class="sub" id="ma"></span></div><button class="ic" id="mp" aria-label="Lecture/Pause">▶</button><button class="ic" id="mn" aria-label="Suivant">⏭</button></div>`;
-  $("#so").onclick=()=>{au.pause();St.queue=[];St.i=-1;cfg.token=null;save();loginView()};
+  $("#dg").onclick=showDiag;$("#so").onclick=()=>{au.pause();St.queue=[];St.i=-1;cfg.token=null;save();loginView()};
   $("#mini").onclick=()=>{if(Date.now()-sw<400)return;openFull()};swipe($("#mini"));checkUpdate();$("#mp").onclick=(e)=>{e.stopPropagation();toggle()};$("#mn").onclick=(e)=>{e.stopPropagation();next()};
   tabs();go(St.tab);syncMini();
 }
 function tabs(){
-  const T=[["tracks","Titres"],["albums","Albums"],["artists","Artistes"],["playlists","Playlists"],["search","Recherche"]];
+  const T=[["tracks","Titres"],["albums","Albums"],["artists","Artistes"],["playlists","Playlists"],["search","Recherche"],["jellyup","Jellyup"]];
   $("#tabs").innerHTML=T.map(([k,l])=>`<button class="tab ${St.tab===k&&!St.view?"on":""}" data-k="${k}">${l}</button>`).join("");
   $("#tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>switchTab(b.dataset.k));
 }
@@ -147,6 +147,7 @@ async function go(k){
     else if(k==="playlists"){const d=await api(`/Users/${cfg.uid}/Items`+q({IncludeItemTypes:"Playlist",Recursive:true,SortBy:"SortName"}));grid(d.Items,"playlist")}
     else if(k==="tracks"){tracksView()}
     else if(k==="search"){searchView()}
+    else if(k==="jellyup"){jellyupView()}
   }catch(e){fail(e)}
 }
 function grid(items,type){
@@ -315,25 +316,26 @@ function swipe(el){
 }
 /* Natif Android : notification, écran verrouillé, mises à jour */
 const N=window.Native||{},MS=N.MediaSession,isNat=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+const DG={err:"aucune"},er=(e)=>{DG.err=String((e&&e.message)||e)};
 function msMeta(t,cov){
   const m={title:t.Name,artist:artOf(t),album:t.Album||"",artwork:[{src:cov,sizes:"600x600",type:"image/jpeg"}]};
-  if(MS){MS.setMetadata(m).catch(()=>{});msState()}
+  if(MS){MS.setMetadata(m).then(()=>{DG.meta=(DG.meta||0)+1}).catch(e=>{er(e);m.artwork=[];return MS.setMetadata(m)}).catch(er);msState()}
   else if("mediaSession"in navigator)navigator.mediaSession.metadata=new MediaMetadata(m);
 }
 function msState(){
   const st=au.paused?"paused":"playing";
-  if(MS)MS.setPlaybackState({playbackState:st}).catch(()=>{});
+  if(MS)MS.setPlaybackState({playbackState:st}).catch(er);
   else if("mediaSession"in navigator)navigator.mediaSession.playbackState=st;
 }
 let lp=0;
 function msPos(){
   const n=Date.now();if(n-lp<1000||!au.duration)return;lp=n;
   const o={duration:au.duration,playbackRate:1,position:Math.min(au.currentTime,au.duration)};
-  if(MS)MS.setPositionState(o).catch(()=>{});else if("mediaSession"in navigator)try{navigator.mediaSession.setPositionState(o)}catch(e){}
+  if(MS)MS.setPositionState(o).catch(er);else if("mediaSession"in navigator)try{navigator.mediaSession.setPositionState(o)}catch(e){}
 }
 (function msInit(){
   const H={play:()=>au.play(),pause:()=>au.pause(),previoustrack:()=>prev(),nexttrack:()=>next(),seekto:(d)=>{if(d&&d.seekTime!=null)au.currentTime=d.seekTime}};
-  for(const a in H){if(MS)MS.setActionHandler({action:a},H[a]).catch(()=>{});else if("mediaSession"in navigator)try{navigator.mediaSession.setActionHandler(a,H[a])}catch(e){}}
+  for(const a in H){if(MS)MS.setActionHandler({action:a},H[a]).catch(er);else if("mediaSession"in navigator)try{navigator.mediaSession.setActionHandler(a,H[a])}catch(e){}}
 })();
 let nw=false;
 async function askNotif(){
@@ -382,6 +384,128 @@ window.addEventListener("popstate",()=>{
 if(isNat){
   document.body.classList.add("nat");
   if(N.App)N.App.addListener("backButton",()=>{if(St.layers.length)history.back();else N.App.minimizeApp()});
+}
+
+async function showDiag(){
+  let perm="inconnue";
+  try{perm=(await N.LocalNotifications.checkPermissions()).display}catch(e){perm="indisponible"}
+  const s=document.createElement("div");s.id="sheet";
+  s.innerHTML=`<div class="sh"><h3>Diagnostic</h3><p class="sub" style="white-space:normal;line-height:1.7">Application Android : ${isNat?"oui":"non"}<br>Extension lecteur : ${MS?"présente":"absente"}<br>Autorisation des notifications : ${esc(perm)}<br>Infos du titre envoyées au lecteur : ${DG.meta||0} fois<br>Dernière erreur : ${esc(DG.err)}<br>Version : ${BUILD||"navigateur"}</p><div class="np"><button class="btn p" id="dt">Tester une notification</button><button class="btn" id="dr">Demander l'autorisation</button></div><button class="btn" id="dx">Fermer</button></div>`;
+  document.body.appendChild(s);pushLayer(()=>s.remove());
+  s.onclick=(e)=>{if(e.target===s)history.back()};
+  s.querySelector("#dx").onclick=()=>history.back();
+  s.querySelector("#dr").onclick=async()=>{try{const r=await N.LocalNotifications.requestPermissions();toast("Autorisation : "+r.display)}catch(e){toast("Indisponible")}};
+  s.querySelector("#dt").onclick=async()=>{try{await N.LocalNotifications.schedule({notifications:[{id:42,title:"Spottyfin",body:"Test de notification"}]});toast("Notification envoyée")}catch(e){toast("Échec : "+((e&&e.message)||e))}};
+}
+
+/* Jellyup : envoi, suivi et validation */
+const JF=(...a)=>(window.CapacitorWebFetch||window.fetch).apply(window,a);
+const J={sub:"send"},JST={pending:"En attente",approved:"Validé",rejected:"Rejeté"};
+async function japi(path,opt={}){
+  const r=await JF(cfg.jurl+"/api"+path,{...opt,headers:{Authorization:"Bearer "+cfg.jt,...(opt.headers||{})}});
+  const d=await r.json().catch(()=>({}));
+  if(r.status===401){cfg.jt=null;save();jellyupView("Session expirée, reconnecte-toi.");throw new Error("401")}
+  if(!r.ok){const e=new Error(d.error||("HTTP "+r.status));e.code=d.code;throw e}
+  return d;
+}
+function jellyupView(msg=""){
+  if(!cfg.jt){
+    main().innerHTML=`<form id="jl" style="display:flex;flex-direction:column;gap:10px;max-width:380px"><p class="sub" style="white-space:normal">Connecte-toi à ton portail Jellyup pour envoyer et valider des fichiers.</p><input id="ju" placeholder="Adresse (http://IP:3000 ou https://domaine)" value="${esc(cfg.jurl||"")}" autocapitalize="off" required><input id="jn" placeholder="Utilisateur" value="${esc(cfg.jname||"")}" autocapitalize="off" required><input id="jp" type="password" placeholder="Mot de passe"><button class="btn p" type="submit">Connexion</button><div class="err" id="je">${esc(msg)}</div></form>`;
+    $("#jl").onsubmit=async(e)=>{
+      e.preventDefault();$("#je").textContent="Connexion…";
+      let u=$("#ju").value.trim().replace(/\/+$/,"");if(!/^https?:\/\//.test(u))u="http://"+u;
+      try{
+        const r=await JF(u+"/api/token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#jn").value.trim(),password:$("#jp").value})});
+        const d=await r.json().catch(()=>({}));
+        if(!r.ok)throw new Error(d.error||("Erreur "+r.status));
+        cfg.jurl=u;cfg.jname=$("#jn").value.trim();cfg.jt=d.token;cfg.ju=d.user;save();jellyupView();
+      }catch(er2){$("#je").textContent=er2 instanceof TypeError?"Jellyup injoignable (adresse, réseau ou mise à jour du serveur).":er2.message}
+    };
+    return;
+  }
+  const adm=cfg.ju&&cfg.ju.role==="admin";
+  const S=[["send","Envoyer"],["mine","Mes envois"],...(adm?[["find","Chercher"],["dl","Téléchargements"],["val","Validation"]]:[])];
+  main().innerHTML=`<div class="tabs" style="padding:0 0 10px">${S.map(([k,l])=>`<button class="tab ${J.sub===k?"on":""}" data-k="${k}">${l}</button>`).join("")}<button class="tab" id="jo">Déconnexion</button></div><div id="jb"></div>`;
+  main().querySelectorAll(".tab[data-k]").forEach(b=>b.onclick=()=>{J.sub=b.dataset.k;jellyupView()});
+  $("#jo").onclick=()=>{cfg.jt=null;save();jellyupView()};
+  ({send:jSend,mine:jMine,find:jFind,dl:jDl,val:jVal}[J.sub]||jSend)().catch(e=>{if(e.message!=="401")$("#jb").innerHTML=`<p class="empty">Erreur : ${esc(e.message)}</p>`});
+}
+async function jSend(){
+  const c=await japi("/config"),cats=c.categories||["Musique"];
+  $("#jb").innerHTML=`<p class="sub" style="white-space:normal">Choisis des fichiers : un admin doit les valider avant qu'ils arrivent dans Jellyfin.</p><select id="jc" style="width:100%;margin:10px 0;padding:12px;border-radius:10px;background:var(--s1);color:var(--tx);border:1px solid var(--s2)">${cats.map(x=>`<option ${x==="Musique"?"selected":""}>${esc(x)}</option>`).join("")}</select><input id="jf" type="file" multiple accept="audio/*,.flac,.mp3,.m4a,.opus,.ogg,.wav,.aac"><div id="jq" style="margin-top:12px"></div>`;
+  $("#jf").onchange=async(e)=>{const fs=[...e.target.files];e.target.value="";for(const f of fs)await jUp(f,$("#jc").value,c.chunkSize||5242880)};
+}
+async function jUp(f,cat,cs){
+  const row=document.createElement("div");row.className="row";row.innerHTML=`<div class="t"><span>${esc(f.name)}</span><span class="sub">Préparation…</span></div>`;
+  $("#jq").appendChild(row);const st=row.querySelector(".sub");
+  try{
+    const {id}=await japi("/upload/init",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({filename:f.name,size:f.size,category:cat})});
+    for(let o=0;o<f.size;o+=cs){
+      let ok=false,err;
+      for(let t=0;t<3&&!ok;t++){try{await japi("/upload/chunk/"+id,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:f.slice(o,o+cs)});ok=true}catch(e){err=e}}
+      if(!ok)throw err;
+      st.textContent=Math.min(100,Math.round((o+cs)/f.size*100))+" %";
+    }
+    const r=await japi("/upload/complete/"+id,{method:"POST"});
+    st.textContent="Envoyé, en attente de validation"+(r.duplicate?" (doublon probable de « "+r.duplicate.original_name+" »)":"");
+  }catch(e){st.textContent="Échec : "+e.message}
+}
+async function jMine(){
+  const d=await japi("/my-uploads");
+  $("#jb").innerHTML=d.items.length?d.items.map(u=>`<div class="row"><div class="t"><span>${esc(u.original_name)}</span><span class="sub">${esc(JST[u.status]||u.status)}${u.category?" · "+esc(u.category):""}</span></div></div>`).join(""):'<p class="empty">Aucun envoi.</p>';
+}
+let jp=null;
+async function jVal(){
+  const d=await japi("/pending"),b=$("#jb");
+  if(!d.items.length){b.innerHTML='<p class="empty">Rien à valider.</p>';return}
+  b.innerHTML=d.items.map(u=>`<div class="row" style="flex-wrap:wrap" data-id="${esc(u.id)}"><div class="t" style="flex-basis:100%"><span>${esc(u.original_name)}</span><span class="sub">${esc(u.uploaded_by||"")} · ${esc(u.category||"?")} · ${((u.size||0)/1048576).toFixed(1)} Mo${u.duplicate_of_name?" · doublon probable":""}</span></div><button class="btn" data-a="play">Écouter</button><button class="btn p" data-a="ok">Valider</button><button class="btn" data-a="no">Rejeter</button></div>`).join("");
+  b.querySelectorAll(".row").forEach(r=>{
+    const id=r.dataset.id;
+    const act=async(path,body)=>{
+      try{await japi(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});r.remove();toast("Fait")}
+      catch(e){if(e.code==="exists"&&confirm("Un fichier du même nom existe déjà. Le remplacer ?"))return act(path,{...body,overwrite:true});toast("Échec : "+e.message)}
+    };
+    r.querySelector('[data-a="play"]').onclick=()=>{au.pause();if(jp)jp.pause();jp=new Audio(`${cfg.jurl}/api/uploads/${id}/preview?token=${encodeURIComponent(cfg.jt)}`);jp.play().catch(()=>toast("Aperçu impossible pour ce format"))};
+    r.querySelector('[data-a="ok"]').onclick=()=>act("/approve/"+id);
+    r.querySelector('[data-a="no"]').onclick=()=>act("/reject/"+id);
+  });
+}
+
+/* Jellyup : recherche et téléchargement via slskd (admin) */
+let jsid=0,jt=null;const jdone=new Set();
+async function jFind(){
+  $("#jb").innerHTML=`<div style="display:flex;gap:8px"><input id="fq" type="search" placeholder="Artiste, album, titre…"><button class="btn p" id="fg">Chercher</button></div><div id="fr" style="margin-top:10px"></div>`;
+  $("#fg").onclick=()=>jSearch($("#fq").value.trim());
+  $("#fq").onkeydown=(e)=>{if(e.key==="Enter")jSearch(e.target.value.trim())};
+}
+async function jSearch(q){
+  if(q.length<2)return;
+  const my=++jsid;$("#fr").innerHTML='<p class="empty">Recherche en cours…</p>';
+  try{
+    const {id}=await japi("/slskd/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({q})});
+    for(let i=0;i<12;i++){
+      await new Promise(r=>setTimeout(r,2500));
+      if(my!==jsid||!$("#fr"))return;
+      const d=await japi("/slskd/search/"+id);
+      jShow(d.items,d.done);
+      if(d.done)break;
+    }
+  }catch(e){if(e.message!=="401"&&$("#fr"))$("#fr").innerHTML=`<p class="empty">Erreur : ${esc(e.message)}</p>`}
+}
+function jShow(items,done){
+  const o=$("#fr");if(!o)return;
+  if(!items.length){o.innerHTML=`<p class="empty">${done?"Aucun résultat.":"Recherche en cours…"}</p>`;return}
+  o.innerHTML=items.map((x,i)=>`<div class="trk"><div class="row" style="cursor:default"><div class="t"><span>${esc(x.name)}</span><span class="sub">${esc(x.user)} · ${(x.size/1048576).toFixed(1)} Mo${x.bitRate?" · "+x.bitRate+" kbps":""}${x.free?"":" · file d'attente"}</span></div></div><button class="add" data-i="${i}" aria-label="Télécharger" ${jdone.has(x.file)?"disabled":""}>${jdone.has(x.file)?"✓":"↓"}</button></div>`).join("")+(done?"":'<p class="sub" style="text-align:center">Recherche en cours…</p>');
+  o.querySelectorAll(".add:not([disabled])").forEach(b=>b.onclick=async()=>{
+    const x=items[+b.dataset.i];
+    try{await japi("/slskd/download",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:x.user,files:[{filename:x.file,size:x.size}]})});jdone.add(x.file);b.textContent="✓";b.disabled=true;toast("Téléchargement lancé")}
+    catch(e){toast("Échec : "+e.message)}
+  });
+}
+async function jDl(){
+  const d=await japi("/slskd/transfers"),b=$("#jb");if(!b)return;
+  b.innerHTML=d.items.length?d.items.map(x=>`<div class="row"><div class="t"><span>${esc(x.name)}</span><span class="sub">${esc(x.user)} · ${esc(x.state)}${x.percent!=null&&x.active?" · "+Math.round(x.percent)+" %":""}</span></div></div>`).join("")+'<p class="sub" style="text-align:center;margin-top:10px;white-space:normal">Les fichiers terminés arrivent dans Validation.</p>':'<p class="empty">Aucun téléchargement.</p>';
+  clearTimeout(jt);jt=setTimeout(()=>{if(J.sub==="dl"&&$("#jb"))jDl().catch(()=>{})},5000);
 }
 
 if(cfg.token&&cfg.url&&cfg.uid)shell();else loginView();
