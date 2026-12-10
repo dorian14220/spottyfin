@@ -2,6 +2,8 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -12,11 +14,27 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - run: npm install
+      - name: Numéro de version dans l'appli
+        run: sed -i "s/__BUILD__/${{ github.run_number }}/" www/index.html
+      - run: npm run bundle
       - run: npx cap add android
+      - name: Autorisations Android (notification et lecture en arrière-plan)
+        run: |
+          sed -i 's#<application#<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' android/app/src/main/AndroidManifest.xml
+          grep -n "uses-permission" android/app/src/main/AndroidManifest.xml
       - run: npx capacitor-assets generate --android --iconBackgroundColor '#101010' --iconBackgroundColorDark '#101010'
       - run: npx cap sync android
+      - name: Clé de signature fixe
+        run: mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk spottyfin.apk
       - uses: actions/upload-artifact@v4
         with:
           name: spottyfin-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: spottyfin.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Spottyfin version ${{ github.run_number }}
+          files: spottyfin.apk
+          make_latest: true
