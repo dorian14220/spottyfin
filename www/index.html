@@ -122,7 +122,7 @@ function loginView(msg=""){
 }
 
 function shell(){
-  app.innerHTML=`<header><h1>Spotty<b>fin</b></h1><button class="ic" id="dg" aria-label="Diagnostic">?</button><button class="ic" id="so" title="Déconnexion" aria-label="Déconnexion">⏻</button></header>
+  app.innerHTML=`<header><h1>Spotty<b>fin</b></h1><button class="ic" id="dg" aria-label="Réglages">⚙</button><button class="ic" id="so" title="Déconnexion" aria-label="Déconnexion">⏻</button></header>
   <nav class="tabs" id="tabs"></nav><main id="main"></main>
   <div id="mini" role="button" tabindex="0" aria-label="Ouvrir le lecteur"><img id="mi" alt=""><div class="t"><span id="mt"></span><span class="sub" id="ma"></span></div><button class="ic" id="mp" aria-label="Lecture/Pause">▶</button><button class="ic" id="mn" aria-label="Suivant">⏭</button></div>`;
   $("#dg").onclick=showDiag;$("#so").onclick=()=>{au.pause();St.queue=[];St.i=-1;cfg.token=null;save();loginView()};
@@ -246,7 +246,7 @@ function renderFull(){
   <button class="ic big" id="pb" aria-label="Lecture/Pause">${au.paused?"▶":"⏸"}</button><button class="ic" id="nx" aria-label="Suivant">⏭</button>
   <button class="ic ${St.rep?"on":""}" id="rp" aria-label="Répéter">${St.rep===2?"🔂":"🔁"}</button></div>
   <button class="btn" id="fa" style="align-self:center;margin:4px 0">＋ Ajouter à une playlist</button><h3 style="margin:14px 0 4px">File d'attente</h3>
-  ${St.queue.map((x,i)=>`<button class="row ${i===St.i?"cur":""}" data-i="${i}"><div class="t"><span>${esc(x.Name)}</span><span class="sub">${esc(artOf(x))}</span></div><time>${dur(x.RunTimeTicks)}</time></button>`).join("")}`;
+  ${St.queue.map((x,i)=>(i<St.i-2||i>St.i+40)?"":`<button class="row ${i===St.i?"cur":""}" data-i="${i}"><div class="t"><span>${esc(x.Name)}</span><span class="sub">${esc(artOf(x))}</span></div><time>${dur(x.RunTimeTicks)}</time></button>`).join("")}`;
   $("#cl").onclick=()=>history.back();
   $("#fa").onclick=()=>addSheet(t.Id,t.Name);swipe($("#cover"));
   $("#pb").onclick=toggle;$("#nx").onclick=()=>next();$("#pv").onclick=prev;
@@ -308,11 +308,29 @@ async function addSheet(id,name){
 /* Swipe : gauche = suivant, droite = précédent */
 let sw=0;
 function swipe(el){
-  let x0=0,y0=0,dx=0,on=false;
-  el.addEventListener("touchstart",(e)=>{const t=e.touches[0];x0=t.clientX;y0=t.clientY;dx=0;on=true},{passive:true});
-  el.addEventListener("touchmove",(e)=>{if(!on)return;const t=e.touches[0];dx=t.clientX-x0;if(Math.abs(dx)>Math.abs(t.clientY-y0)){el.style.transition="none";el.style.transform=`translateX(${dx*.6}px)`}},{passive:true});
-  el.addEventListener("touchend",()=>{if(!on)return;on=false;el.style.transition="transform .2s";el.style.transform="";
-    if(Math.abs(dx)>60){sw=Date.now();if(dx<0)next();else{St.i=Math.max(0,St.i-1);load(true)}}});
+  let x0=0,y0=0,dx=0,t0=0,on=false,lock=null,raf=0;
+  const cur=()=>el.isConnected?el:($("#"+el.id)||el);
+  const set=(e,x)=>{e.style.transform=x?`translate3d(${x}px,0,0)`:""};
+  el.style.willChange="transform";
+  el.addEventListener("touchstart",(ev)=>{const t=ev.touches[0];x0=t.clientX;y0=t.clientY;dx=0;t0=Date.now();on=true;lock=null;el.style.transition="none"},{passive:true});
+  el.addEventListener("touchmove",(ev)=>{
+    if(!on)return;const t=ev.touches[0],mx=t.clientX-x0,my=t.clientY-y0;
+    if(lock===null&&(Math.abs(mx)>8||Math.abs(my)>8))lock=Math.abs(mx)>Math.abs(my)?"x":"y";
+    if(lock!=="x")return;dx=mx;cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>set(el,dx*.7));
+  },{passive:true});
+  el.addEventListener("touchend",()=>{
+    if(!on)return;on=false;cancelAnimationFrame(raf);
+    const v=Math.abs(dx)/Math.max(1,Date.now()-t0);
+    if(lock==="x"&&(Math.abs(dx)>70||(Math.abs(dx)>30&&v>.5))){
+      sw=Date.now();const left=dx<0,w=el.offsetWidth||300;
+      el.style.transition="transform .12s ease-out";set(el,left?-w:w);
+      setTimeout(()=>{
+        if(left)next();else{St.i=Math.max(0,St.i-1);load(true)}
+        const e=cur();e.style.willChange="transform";e.style.transition="none";set(e,left?w:-w);
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{e.style.transition="transform .18s ease-out";set(e,0)}));
+      },120);
+    }else{el.style.transition="transform .18s ease-out";set(el,0)}
+  });
 }
 /* Natif Android : notification, écran verrouillé, mises à jour */
 const N=window.Native||{},MS=N.MediaSession,isNat=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
@@ -347,18 +365,18 @@ async function askNotif(){
   }catch(e){}
 }
 const BUILD=parseInt("__BUILD__")||0,REPO="dorian14220/spottyfin";
-async function checkUpdate(){
-  if(!BUILD)return;
+async function checkUpdate(m){
+  if(!BUILD){if(m)toast("Cette version n'a pas de numéro : compilation GitHub incomplète");return}
   try{
-    const r=await fetch(`https://api.github.com/repos/${REPO}/releases/latest`);if(!r.ok)return;
+    const r=await fetch(`https://api.github.com/repos/${REPO}/releases/latest`);if(!r.ok){if(m)toast("GitHub injoignable");return}
     const j=await r.json(),n=parseInt(String(j.tag_name||"").replace(/\D/g,""))||0,a=(j.assets||[]).find(x=>/\.apk$/.test(x.name));
-    if(!a||n<=BUILD||$("#upd"))return;
+    if(!a||n<=BUILD||$("#upd")){if(m&&!$("#upd"))toast("Déjà à jour (version "+BUILD+")");return}
     const b=document.createElement("div");b.id="upd";
     b.innerHTML=`<span>Mise à jour disponible (version ${n})</span><button class="btn p" id="ub">Installer</button><button class="ic" id="ux" aria-label="Fermer">✕</button>`;
     app.insertAdjacentElement("afterbegin",b);
     $("#ux").onclick=()=>b.remove();
     $("#ub").onclick=()=>{const u=a.browser_download_url;(N.Browser?N.Browser.open({url:u}):Promise.reject()).catch(()=>{location.href=u})};
-  }catch(e){}
+  }catch(e){if(m)toast("Vérification impossible")}
 }
 
 /* Bouton retour Android : une étape en arrière à chaque appui */
@@ -390,10 +408,12 @@ async function showDiag(){
   let perm="inconnue";
   try{perm=(await N.LocalNotifications.checkPermissions()).display}catch(e){perm="indisponible"}
   const s=document.createElement("div");s.id="sheet";
-  s.innerHTML=`<div class="sh"><h3>Diagnostic</h3><p class="sub" style="white-space:normal;line-height:1.7">Application Android : ${isNat?"oui":"non"}<br>Extension lecteur : ${MS?"présente":"absente"}<br>Autorisation des notifications : ${esc(perm)}<br>Infos du titre envoyées au lecteur : ${DG.meta||0} fois<br>Dernière erreur : ${esc(DG.err)}<br>Version : ${BUILD||"navigateur"}</p><div class="np"><button class="btn p" id="dt">Tester une notification</button><button class="btn" id="dr">Demander l'autorisation</button></div><button class="btn" id="dx">Fermer</button></div>`;
+  s.innerHTML=`<div class="sh"><h3>Réglages et diagnostic</h3><p class="sub" style="white-space:normal;line-height:1.7">Application Android : ${isNat?"oui":"non"}<br>Extension lecteur : ${MS?"présente":"absente"}<br>Autorisation des notifications : ${esc(perm)}<br>Infos du titre envoyées au lecteur : ${DG.meta||0} fois<br>Dernière erreur : ${esc(DG.err)}<br>Version : ${BUILD||"navigateur"}</p><div class="np"><button class="btn p" id="dt">Tester une notification</button><button class="btn" id="dr">Demander l'autorisation</button></div><button class="btn" id="ds">Tester slskd</button><button class="btn" id="du">Mises à jour</button><button class="btn" id="dx">Fermer</button></div>`;
   document.body.appendChild(s);pushLayer(()=>s.remove());
   s.onclick=(e)=>{if(e.target===s)history.back()};
   s.querySelector("#dx").onclick=()=>history.back();
+  s.querySelector("#ds").onclick=async()=>{if(!cfg.jt){toast("Connecte-toi d'abord dans l'onglet Jellyup");return}try{await japi("/slskd/transfers");toast("slskd répond")}catch(e){toast("slskd : "+((e&&e.message)||e))}};
+  s.querySelector("#du").onclick=()=>checkUpdate(true);
   s.querySelector("#dr").onclick=async()=>{try{const r=await N.LocalNotifications.requestPermissions();toast("Autorisation : "+r.display)}catch(e){toast("Indisponible")}};
   s.querySelector("#dt").onclick=async()=>{try{await N.LocalNotifications.schedule({notifications:[{id:42,title:"Spottyfin",body:"Test de notification"}]});toast("Notification envoyée")}catch(e){toast("Échec : "+((e&&e.message)||e))}};
 }
