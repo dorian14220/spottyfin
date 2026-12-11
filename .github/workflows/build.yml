@@ -22,6 +22,15 @@ jobs:
         run: |
           sed -i 's#<application#<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' android/app/src/main/AndroidManifest.xml
           grep -n "uses-permission" android/app/src/main/AndroidManifest.xml
+      - name: Android Auto (code natif)
+        run: |
+          D=android/app/src/main/java/com/spottyfin/app
+          mkdir -p "$D" android/app/src/main/res/xml
+          cp native/*.java "$D/"
+          cp native/automotive_app_desc.xml android/app/src/main/res/xml/
+          sed -i 's#</application>#    <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />\n    <service android:name=".AutoService" android:exported="true">\n      <intent-filter>\n        <action android:name="android.media.browse.MediaBrowserService" />\n      </intent-filter>\n    </service>\n  </application>#' android/app/src/main/AndroidManifest.xml
+          sed -i '/^dependencies {/a\    implementation "androidx.media:media:1.7.0"' android/app/build.gradle
+          grep -n "AutoService\|androidx.media" android/app/src/main/AndroidManifest.xml android/app/build.gradle
       - run: npx capacitor-assets generate --android --iconBackgroundColor '#101010' --iconBackgroundColorDark '#101010'
       - run: npx cap sync android
       - name: Clé de signature fixe
