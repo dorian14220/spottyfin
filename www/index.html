@@ -126,7 +126,7 @@ function shell(){
   <nav class="tabs" id="tabs"></nav><main id="main"></main>
   <div id="mini" role="button" tabindex="0" aria-label="Ouvrir le lecteur"><img id="mi" alt=""><div class="t"><span id="mt"></span><span class="sub" id="ma"></span></div><button class="ic" id="mp" aria-label="Lecture/Pause">▶</button><button class="ic" id="mn" aria-label="Suivant">⏭</button></div>`;
   $("#dg").onclick=showDiag;$("#so").onclick=()=>{au.pause();St.queue=[];St.i=-1;cfg.token=null;save();loginView()};
-  $("#mini").onclick=()=>{if(Date.now()-sw<400)return;openFull()};swipe($("#mini"));checkUpdate();$("#mp").onclick=(e)=>{e.stopPropagation();toggle()};$("#mn").onclick=(e)=>{e.stopPropagation();next()};
+  $("#mini").onclick=()=>{if(Date.now()-sw<400)return;openFull()};swipe($("#mini"));checkUpdate();autoCreds();$("#mp").onclick=(e)=>{e.stopPropagation();toggle()};$("#mn").onclick=(e)=>{e.stopPropagation();next()};
   tabs();go(St.tab);syncMini();
 }
 function tabs(){
@@ -336,18 +336,22 @@ function swipe(el){
 const N=window.Native||{},MS=N.MediaSession,isNat=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 const DG={err:"aucune"},er=(e)=>{DG.err=String((e&&e.message)||e)};
 function msMeta(t,cov){
-  const m={title:t.Name,artist:artOf(t),album:t.Album||"",artwork:[{src:cov,sizes:"600x600",type:"image/jpeg"}]};
-  if(MS){MS.setMetadata(m).then(()=>{DG.meta=(DG.meta||0)+1}).catch(e=>{er(e);m.artwork=[];return MS.setMetadata(m)}).catch(er);msState()}
-  else if("mediaSession"in navigator)navigator.mediaSession.metadata=new MediaMetadata(m);
+  const m={title:t.Name,artist:artOf(t),album:t.Album||"",artwork:[]};
+  const withArt={...m,artwork:[{src:cov,sizes:"600x600",type:"image/jpeg"}]};
+  if(MS){
+    MS.setMetadata(m).then(()=>{DG.meta=(DG.meta||0)+1}).catch(er);msState();
+    /* la pochette n'est envoyée que si elle existe : une 404 fait planter l'extension native */
+    fetch(cov,{method:"HEAD"}).then(r=>{if(r.ok&&St.queue[St.i]===t)MS.setMetadata(withArt).catch(er)}).catch(()=>{});
+  }else if("mediaSession"in navigator)navigator.mediaSession.metadata=new MediaMetadata(withArt);
 }
 function msState(){
-  const st=au.paused?"paused":"playing";
+  autoPush(true);const st=au.paused?"paused":"playing";
   if(MS)MS.setPlaybackState({playbackState:st}).catch(er);
   else if("mediaSession"in navigator)navigator.mediaSession.playbackState=st;
 }
 let lp=0;
 function msPos(){
-  const n=Date.now();if(n-lp<1000||!au.duration)return;lp=n;
+  const n=Date.now();if(n-lp<1000||!au.duration)return;lp=n;autoPush(true);
   const o={duration:au.duration,playbackRate:1,position:Math.min(au.currentTime,au.duration)};
   if(MS)MS.setPositionState(o).catch(er);else if("mediaSession"in navigator)try{navigator.mediaSession.setPositionState(o)}catch(e){}
 }
@@ -527,6 +531,42 @@ async function jDl(){
   b.innerHTML=d.items.length?d.items.map(x=>`<div class="row"><div class="t"><span>${esc(x.name)}</span><span class="sub">${esc(x.user)} · ${esc(x.state)}${x.percent!=null&&x.active?" · "+Math.round(x.percent)+" %":""}</span></div></div>`).join("")+'<p class="sub" style="text-align:center;margin-top:10px;white-space:normal">Les fichiers terminés arrivent dans Validation.</p>':'<p class="empty">Aucun téléchargement.</p>';
   clearTimeout(jt);jt=setTimeout(()=>{if(J.sub==="dl"&&$("#jb"))jDl().catch(()=>{})},5000);
 }
+
+/* Android Auto : état de lecture envoyé au service natif, commandes de la voiture reçues */
+let lap=0;
+const AF="Artists,AlbumArtist,Album";
+function autoCreds(){if(isNat&&N.AutoBridge&&cfg.token)N.AutoBridge.setCredentials({url:cfg.url,token:cfg.token,userId:cfg.uid}).catch(er)}
+function autoPush(force){
+  const A=N.AutoBridge;if(!isNat||!A)return;
+  const n=Date.now();if(!force&&n-lap<1000)return;lap=n;
+  const t=St.queue[St.i];
+  A.setState({playing:!au.paused,position:Math.floor((au.currentTime||0)*1000),duration:Math.floor((isFinite(au.duration)?au.duration:0)*1000),title:t?t.Name:"",artist:t?artOf(t):"",album:t&&t.Album||"",art:t?img(t.AlbumId||t.Id,600):""}).catch(er);
+}
+async function autoPlay(c){
+  let list;
+  if(c.kind==="album")list=(await api(`/Users/${cfg.uid}/Items`+q({ParentId:c.parent,IncludeItemTypes:"Audio",SortBy:"ParentIndexNumber,IndexNumber,SortName",Fields:AF}))).Items;
+  else if(c.kind==="playlist")list=(await api(`/Playlists/${c.parent}/Items`+q({Fields:AF}))).Items;
+  else list=(await api(`/Users/${cfg.uid}/Items`+q({IncludeItemTypes:"Audio",Recursive:true,SortBy:"SortName",Fields:AF,Limit:200}))).Items;
+  const i=list.findIndex(t=>t.Id===c.id);
+  play(list,i<0?0:i);
+}
+async function autoSearch(s){
+  const p={IncludeItemTypes:"Audio",Recursive:true,Fields:AF,Limit:50};
+  if(s)p.SearchTerm=s;else p.SortBy="Random";
+  const d=await api(`/Users/${cfg.uid}/Items`+q(p));
+  if(d.Items.length)play(d.Items,0);
+}
+function autoCmd(c){
+  if(!c)return;
+  if(c.action==="play")au.play();
+  else if(c.action==="pause")au.pause();
+  else if(c.action==="next")next();
+  else if(c.action==="prev")prev();
+  else if(c.action==="seek")au.currentTime=(c.position||0)/1000;
+  else if(c.action==="playTrack")autoPlay(c).catch(er);
+  else if(c.action==="search")autoSearch(c.query).catch(er);
+}
+if(isNat&&N.AutoBridge)N.AutoBridge.addListener("command",autoCmd).catch(er);
 
 if(cfg.token&&cfg.url&&cfg.uid)shell();else loginView();
 </script>
