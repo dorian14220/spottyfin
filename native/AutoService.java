@@ -70,6 +70,10 @@ public class AutoService extends MediaBrowserServiceCompat {
         super.onDestroy();
     }
 
+    static boolean alive() {
+        return instance != null;
+    }
+
     static void refresh() {
         AutoService s = instance;
         if (s != null) s.apply();
@@ -106,6 +110,7 @@ public class AutoService extends MediaBrowserServiceCompat {
         if (parent != null) o.put("parent", parent);
         if (query != null) o.put("query", query);
         o.put("position", pos);
+        AutoState.lastCmd = action + (id == null ? "" : " " + id);
         AutoBridgePlugin.dispatch(getApplicationContext(), o);
     }
 
@@ -145,7 +150,9 @@ public class AutoService extends MediaBrowserServiceCompat {
                 List<MediaBrowserCompat.MediaItem> out = new ArrayList<>();
                 try {
                     out = children(parentId);
-                } catch (Exception ignored) {
+                    AutoState.lastBrowse = parentId + " : " + out.size() + " éléments";
+                } catch (Exception e) {
+                    AutoState.lastError = parentId + " : " + e.getMessage();
                 }
                 result.sendResult(out);
             }
@@ -173,7 +180,7 @@ public class AutoService extends MediaBrowserServiceCompat {
         String base = p.getString("url", ""), tok = p.getString("token", ""), uid = p.getString("uid", "");
         if (base.isEmpty() || tok.isEmpty() || uid.isEmpty()) return l;
         String kind = "all", parent = "", path;
-        String f = "&Fields=Artists,AlbumArtist,Album";
+        String f = "";
         if (pid.equals("albums")) {
             path = "/Users/" + uid + "/Items?IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=SortName&Fields=AlbumArtist&Limit=300";
         } else if (pid.equals("artists")) {
@@ -187,7 +194,7 @@ public class AutoService extends MediaBrowserServiceCompat {
             path = "/Users/" + uid + "/Items?ParentId=" + parent + "&IncludeItemTypes=Audio&SortBy=ParentIndexNumber,IndexNumber,SortName" + f;
         } else if (pid.startsWith("playlist|")) {
             kind = "playlist"; parent = pid.substring(9);
-            path = "/Playlists/" + parent + "/Items?userId=" + uid + f;
+            path = "/Playlists/" + parent + "/Items?userId=" + uid + "&Limit=300";
         } else if (pid.startsWith("artist|")) {
             parent = pid.substring(7);
             path = "/Users/" + uid + "/Items?ArtistIds=" + parent + "&IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=PremiereDate,SortName&Fields=AlbumArtist";

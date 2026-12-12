@@ -74,6 +74,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;heigh
 #upd{display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--s2)}
 #upd span{flex:1}
 .nat #bk,.nat #cl{display:none}
+.ic svg{display:block}
+#mini .ic{width:38px}
 </style>
 </head>
 <body>
@@ -124,9 +126,9 @@ function loginView(msg=""){
 function shell(){
   app.innerHTML=`<header><h1>Spotty<b>fin</b></h1><button class="ic" id="dg" aria-label="Réglages">⚙</button><button class="ic" id="so" title="Déconnexion" aria-label="Déconnexion">⏻</button></header>
   <nav class="tabs" id="tabs"></nav><main id="main"></main>
-  <div id="mini" role="button" tabindex="0" aria-label="Ouvrir le lecteur"><img id="mi" alt=""><div class="t"><span id="mt"></span><span class="sub" id="ma"></span></div><button class="ic" id="mp" aria-label="Lecture/Pause">▶</button><button class="ic" id="mn" aria-label="Suivant">⏭</button></div>`;
+  <div id="mini" role="button" tabindex="0" aria-label="Ouvrir le lecteur"><img id="mi" alt=""><div class="t"><span id="mt"></span><span class="sub" id="ma"></span></div><button class="ic" id="msh" aria-label="Aléatoire">${ICO.sh}</button><button class="ic" id="mp" aria-label="Lecture/Pause">▶</button><button class="ic" id="mn" aria-label="Suivant">⏭</button></div>`;
   $("#dg").onclick=showDiag;$("#so").onclick=()=>{au.pause();St.queue=[];St.i=-1;cfg.token=null;save();loginView()};
-  $("#mini").onclick=()=>{if(Date.now()-sw<400)return;openFull()};swipe($("#mini"));checkUpdate();autoCreds();$("#mp").onclick=(e)=>{e.stopPropagation();toggle()};$("#mn").onclick=(e)=>{e.stopPropagation();next()};
+  $("#mini").onclick=()=>{if(Date.now()-sw<400)return;openFull()};swipe($("#mini"));checkUpdate();autoCreds();$("#msh").onclick=(e)=>{e.stopPropagation();setShuffle(!St.shuffle)};$("#mp").onclick=(e)=>{e.stopPropagation();toggle()};$("#mn").onclick=(e)=>{e.stopPropagation();next()};
   tabs();go(St.tab);syncMini();
 }
 function tabs(){
@@ -200,7 +202,7 @@ function detail(m,type,tracks,albums){
 
 /* Lecture */
 function src(t){return `${cfg.url}/Audio/${t.Id}/universal?`+new URLSearchParams({UserId:cfg.uid,DeviceId:cfg.dev,api_key:cfg.token,Container:"opus,webm|opus,mp3,aac,m4a|aac,m4b|aac,flac,webma,webm|webma,wav,ogg",TranscodingContainer:"mp3",TranscodingProtocol:"http",AudioCodec:"aac",MaxStreamingBitrate:"140000000"})}
-function play(list,i){St.queue=list.slice();St.i=i;askNotif();load(true)}
+function play(list,i){St.queue=list.slice();St.i=i;if(St.shuffle)mkOrder(i);askNotif();load(true)}
 function load(autoplay){
   const t=St.queue[St.i];if(!t)return;
   au.src=src(t);if(autoplay)au.play().catch(()=>{});
@@ -209,16 +211,35 @@ function load(autoplay){
   syncMini();renderFull();
 }
 const toggle=()=>{if(St.i<0)return;au.paused?au.play():au.pause()};
+function mkOrder(first){
+  const a=[];for(let k=0;k<St.queue.length;k++)if(k!==first)a.push(k);
+  for(let k=a.length-1;k>0;k--){const j=Math.floor(Math.random()*(k+1));[a[k],a[j]]=[a[j],a[k]]}
+  St.order=first==null?a:[first,...a];St.op=0;
+}
+function prevTrack(){
+  if(St.shuffle&&St.order&&St.order.length){if(St.op>0)St.op--;St.i=St.order[St.op]}
+  else St.i=Math.max(0,St.i-1);
+  load(true);
+}
+function jump(i){St.i=i;if(St.shuffle&&St.order){const k=St.order.indexOf(i);if(k>=0)St.op=k}load(true)}
 function next(auto){
   if(!St.queue.length)return;
   if(auto&&St.rep===2){au.currentTime=0;au.play();return}
-  if(St.shuffle&&St.queue.length>1){let n;do{n=Math.floor(Math.random()*St.queue.length)}while(n===St.i);St.i=n}
+  if(St.shuffle&&St.order&&St.order.length){
+    if(St.op<St.order.length-1)St.op++;
+    else if(St.rep===1){
+      const last=St.order[St.op];mkOrder(null);
+      if(St.order.length>1&&St.order[0]===last){const j=1+Math.floor(Math.random()*(St.order.length-1));[St.order[0],St.order[j]]=[St.order[j],St.order[0]]}
+    }else{au.pause();return}
+    St.i=St.order[St.op];
+  }
   else if(St.i<St.queue.length-1)St.i++;
   else if(St.rep===1)St.i=0;
   else{au.pause();return}
   load(true);
 }
-function prev(){if(au.currentTime>3){au.currentTime=0;return}St.i=Math.max(0,St.i-1);load(true)}
+function prev(){if(au.currentTime>3){au.currentTime=0;return}prevTrack()}
+function setShuffle(v){St.shuffle=v;if(v)mkOrder(St.i>=0?St.i:null);toast(v?"Aléatoire activé":"Aléatoire désactivé");syncMini();renderFull()}
 au.onended=()=>next(true);
 au.onerror=()=>{if(St.i>=0)next()};
 au.onplay=au.onpause=()=>{syncMini();msState();const p=$("#pb");if(p)p.textContent=au.paused?"▶":"⏸"};
@@ -232,6 +253,7 @@ function syncMini(){
   m.style.display=t?"flex":"none";if(!t)return;
   $("#mi").src=img(t.AlbumId||t.Id,100);$("#mt").textContent=t.Name;$("#ma").textContent=artOf(t);
   $("#mp").textContent=au.paused?"▶":"⏸";
+  $("#msh").classList.toggle("on",St.shuffle);
 }
 function openFull(){if(St.i<0)return;if(!full.classList.contains("open"))pushLayer(()=>full.classList.remove("open"));full.classList.add("open");renderFull()}
 function renderFull(){
@@ -242,19 +264,19 @@ function renderFull(){
   <h2>${esc(t.Name)}</h2><span class="sub">${esc(artOf(t))}${t.Album?" · "+esc(t.Album):""}</span>
   <input type="range" id="sk" min="0" step="1" value="${au.currentTime||0}" max="${au.duration||0}" aria-label="Position">
   <div class="times"><span id="tc">${sec(au.currentTime)}</span><span id="td">${sec(au.duration)}</span></div>
-  <div class="ctl"><button class="ic ${St.shuffle?"on":""}" id="sh" aria-label="Aléatoire">⤮</button><button class="ic" id="pv" aria-label="Précédent">⏮</button>
+  <div class="ctl"><button class="ic ${St.shuffle?"on":""}" id="sh" aria-label="Aléatoire">${ICO.sh}</button><button class="ic" id="pv" aria-label="Précédent">⏮</button>
   <button class="ic big" id="pb" aria-label="Lecture/Pause">${au.paused?"▶":"⏸"}</button><button class="ic" id="nx" aria-label="Suivant">⏭</button>
-  <button class="ic ${St.rep?"on":""}" id="rp" aria-label="Répéter">${St.rep===2?"🔂":"🔁"}</button></div>
+  <button class="ic ${St.rep?"on":""}" id="rp" aria-label="Répéter">${ICO.rp(St.rep)}</button></div>
   <button class="btn" id="fa" style="align-self:center;margin:4px 0">＋ Ajouter à une playlist</button><h3 style="margin:14px 0 4px">File d'attente</h3>
   ${St.queue.map((x,i)=>(i<St.i-2||i>St.i+40)?"":`<button class="row ${i===St.i?"cur":""}" data-i="${i}"><div class="t"><span>${esc(x.Name)}</span><span class="sub">${esc(artOf(x))}</span></div><time>${dur(x.RunTimeTicks)}</time></button>`).join("")}`;
   $("#cl").onclick=()=>history.back();
   $("#fa").onclick=()=>addSheet(t.Id,t.Name);swipe($("#cover"));
   $("#pb").onclick=toggle;$("#nx").onclick=()=>next();$("#pv").onclick=prev;
-  $("#sh").onclick=()=>{St.shuffle=!St.shuffle;renderFull()};
+  $("#sh").onclick=()=>setShuffle(!St.shuffle);
   $("#rp").onclick=()=>{St.rep=(St.rep+1)%3;renderFull()};
   const s=$("#sk");s.oninput=()=>{s.dataset.d=1;$("#tc").textContent=sec(s.value)};
   s.onchange=()=>{au.currentTime=+s.value;delete s.dataset.d};
-  full.querySelectorAll(".row").forEach(r=>r.onclick=()=>{St.i=+r.dataset.i;load(true)});
+  full.querySelectorAll(".row").forEach(r=>r.onclick=()=>jump(+r.dataset.i));
 }
 document.addEventListener("keydown",(e)=>{if(e.target.tagName==="INPUT")return;
   if(e.code==="Space"){e.preventDefault();toggle()}else if(e.code==="ArrowRight")next();else if(e.code==="ArrowLeft")prev()});
@@ -325,7 +347,7 @@ function swipe(el){
       sw=Date.now();const left=dx<0,w=el.offsetWidth||300;
       el.style.transition="transform .12s ease-out";set(el,left?-w:w);
       setTimeout(()=>{
-        if(left)next();else{St.i=Math.max(0,St.i-1);load(true)}
+        if(left)next();else prevTrack()
         const e=cur();e.style.willChange="transform";e.style.transition="none";set(e,left?w:-w);
         requestAnimationFrame(()=>requestAnimationFrame(()=>{e.style.transition="transform .18s ease-out";set(e,0)}));
       },120);
@@ -409,10 +431,11 @@ if(isNat){
 }
 
 async function showDiag(){
-  let perm="inconnue";
+  let perm="inconnue",ad={};
   try{perm=(await N.LocalNotifications.checkPermissions()).display}catch(e){perm="indisponible"}
+  try{ad=await N.AutoBridge.getStatus()}catch(e){ad={error:"extension absente"}}
   const s=document.createElement("div");s.id="sheet";
-  s.innerHTML=`<div class="sh"><h3>Réglages et diagnostic</h3><p class="sub" style="white-space:normal;line-height:1.7">Application Android : ${isNat?"oui":"non"}<br>Extension lecteur : ${MS?"présente":"absente"}<br>Autorisation des notifications : ${esc(perm)}<br>Infos du titre envoyées au lecteur : ${DG.meta||0} fois<br>Dernière erreur : ${esc(DG.err)}<br>Version : ${BUILD||"navigateur"}</p><div class="np"><button class="btn p" id="dt">Tester une notification</button><button class="btn" id="dr">Demander l'autorisation</button></div><button class="btn" id="ds">Tester slskd</button><button class="btn" id="du">Mises à jour</button><button class="btn" id="dx">Fermer</button></div>`;
+  s.innerHTML=`<div class="sh"><h3>Réglages et diagnostic</h3><p class="sub" style="white-space:normal;line-height:1.7">Application Android : ${isNat?"oui":"non"}<br>Extension lecteur : ${MS?"présente":"absente"}<br>Autorisation des notifications : ${esc(perm)}<br>Infos du titre envoyées au lecteur : ${DG.meta||0} fois<br>Dernière erreur : ${esc(DG.err)}<br>Version : ${BUILD||"navigateur"}<br>Android Auto : ${ad.alive?"connecté":"inactif"}<br>Dernière navigation : ${esc(ad.browse||"aucune")}<br>Dernière commande : ${esc(ad.cmd||"aucune")}<br>Erreur Android Auto : ${esc(ad.error||"aucune")}</p><div class="np"><button class="btn p" id="dt">Tester une notification</button><button class="btn" id="dr">Demander l'autorisation</button></div><button class="btn" id="ds">Tester slskd</button><button class="btn" id="du">Mises à jour</button><button class="btn" id="dx">Fermer</button></div>`;
   document.body.appendChild(s);pushLayer(()=>s.remove());
   s.onclick=(e)=>{if(e.target===s)history.back()};
   s.querySelector("#dx").onclick=()=>history.back();
@@ -507,13 +530,14 @@ async function jSearch(q){
   const my=++jsid;$("#fr").innerHTML='<p class="empty">Recherche en cours…</p>';
   try{
     const {id}=await japi("/slskd/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({q})});
-    for(let i=0;i<12;i++){
+    let fin=false,last=[];
+    for(let i=0;i<20&&!fin;i++){
       await new Promise(r=>setTimeout(r,2500));
       if(my!==jsid||!$("#fr"))return;
       const d=await japi("/slskd/search/"+id);
-      jShow(d.items,d.done);
-      if(d.done)break;
+      last=d.items;fin=d.done;jShow(d.items,fin);
     }
+    if(!fin)jShow(last,true);
   }catch(e){if(e.message!=="401"&&$("#fr"))$("#fr").innerHTML=`<p class="empty">Erreur : ${esc(e.message)}</p>`}
 }
 function jShow(items,done){
@@ -568,6 +592,11 @@ function autoCmd(c){
 }
 if(isNat&&N.AutoBridge)N.AutoBridge.addListener("command",autoCmd).catch(er);
 
+const SV=(d,x="")=>`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/>${x}</svg>`;
+const ICO={
+  sh:SV("M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"),
+  rp:(r)=>SV("M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",r===2?'<text x="12" y="15.5" font-size="9" text-anchor="middle" fill="currentColor" stroke="none">1</text>':"")
+};
 if(cfg.token&&cfg.url&&cfg.uid)shell();else loginView();
 </script>
 </body>

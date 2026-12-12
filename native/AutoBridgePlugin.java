@@ -65,6 +65,16 @@ public class AutoBridgePlugin extends Plugin {
         call.resolve();
     }
 
+    @PluginMethod
+    public void getStatus(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("alive", AutoService.alive());
+        o.put("browse", AutoState.lastBrowse);
+        o.put("error", AutoState.lastError);
+        o.put("cmd", AutoState.lastCmd);
+        call.resolve(o);
+    }
+
     /** Envoie une commande (lecture, pause, titre choisi dans la voiture...) à l'appli web. */
     static void dispatch(final Context ctx, final JSObject o) {
         MAIN.post(new Runnable() {

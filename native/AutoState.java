@@ -10,6 +10,9 @@ final class AutoState {
     static volatile String artist = "";
     static volatile String album = "";
     static volatile String art = "";
+    static volatile String lastBrowse = "";
+    static volatile String lastError = "";
+    static volatile String lastCmd = "";
 
     private AutoState() {}
 }
