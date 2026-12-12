@@ -58,6 +58,7 @@ public class AutoBridgePlugin extends Plugin {
             AutoState.artist = d.optString("artist", "");
             AutoState.album = d.optString("album", "");
             AutoState.art = d.optString("art", "");
+            AutoState.artId = d.optString("artId", "");
             AutoState.has = !AutoState.title.isEmpty();
             AutoService.refresh();
         } catch (Exception ignored) {

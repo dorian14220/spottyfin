@@ -383,14 +383,21 @@ function swipe(el){
 /* Natif Android : notification, écran verrouillé, mises à jour */
 const N=window.Native||{},MS=N.MediaSession,isNat=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 const DG={err:"aucune"},er=(e)=>{DG.err=String((e&&e.message)||e)};
+/* identifiant de l'élément qui porte la pochette (album en priorité), vide s'il n'en a pas */
+function artId(t){
+  if(t.AlbumId&&t.AlbumPrimaryImageTag)return t.AlbumId;
+  if(t.ImageTags&&t.ImageTags.Primary)return t.Id;
+  return "";
+}
 function msMeta(t,cov){
   const m={title:t.Name,artist:artOf(t),album:t.Album||"",artwork:[]};
-  const withArt={...m,artwork:[{src:cov,sizes:"600x600",type:"image/jpeg"}]};
   if(MS){
     MS.setMetadata(m).then(()=>{DG.meta=(DG.meta||0)+1}).catch(er);msState();
-    /* la pochette n'est envoyée que si elle existe : une 404 fait planter l'extension native */
-    fetch(cov,{method:"HEAD"}).then(r=>{if(r.ok&&St.queue[St.i]===t)MS.setMetadata(withArt).catch(er)}).catch(()=>{});
-  }else if("mediaSession"in navigator)navigator.mediaSession.metadata=new MediaMetadata(withArt);
+    /* la pochette n'est envoyée que si Jellyfin dit qu'elle existe : une 404 fait planter l'extension native */
+    const id=artId(t),known="AlbumPrimaryImageTag" in t||"ImageTags" in t;
+    const ok=id?Promise.resolve(true):known?Promise.resolve(false):fetch(cov,{method:"HEAD"}).then(r=>r.ok).catch(()=>false);
+    ok.then(y=>{if(y&&St.queue[St.i]===t)MS.setMetadata({...m,artwork:[{src:id?img(id,600):cov,sizes:"600x600",type:"image/jpeg"}]}).catch(er)});
+  }else if("mediaSession"in navigator)navigator.mediaSession.metadata=new MediaMetadata({...m,artwork:[{src:cov,sizes:"600x600"}]});
 }
 function msState(){
   autoPush(true);const st=au.paused?"paused":"playing";
@@ -642,7 +649,7 @@ function autoPush(force){
   const A=N.AutoBridge;if(!isNat||!A)return;
   const n=Date.now();if(!force&&n-lap<1000)return;lap=n;
   const t=St.queue[St.i];
-  A.setState({playing:!au.paused,position:Math.floor((au.currentTime||0)*1000),duration:Math.floor((isFinite(au.duration)?au.duration:0)*1000),title:t?t.Name:"",artist:t?artOf(t):"",album:t&&t.Album||"",art:t?img(t.AlbumId||t.Id,600):""}).catch(er);
+  A.setState({playing:!au.paused,position:Math.floor((au.currentTime||0)*1000),duration:Math.floor((isFinite(au.duration)?au.duration:0)*1000),title:t?t.Name:"",artist:t?artOf(t):"",album:t&&t.Album||"",art:"",artId:t?artId(t):""}).catch(er);
 }
 async function autoPlay(c){
   let list;

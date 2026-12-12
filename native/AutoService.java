@@ -85,9 +85,10 @@ public class AutoService extends MediaBrowserServiceCompat {
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, AutoState.artist)
             .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, AutoState.album)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, AutoState.duration);
-        if (!AutoState.art.isEmpty()) {
-            b.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, AutoState.art);
-            b.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI, AutoState.art);
+        if (!AutoState.artId.isEmpty()) {
+            String u = ArtProvider.uriFor(AutoState.artId).toString();
+            b.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, u);
+            b.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI, u);
         }
         session.setMetadata(b.build());
         int st = !AutoState.has ? PlaybackStateCompat.STATE_NONE
@@ -219,7 +220,7 @@ public class AutoService extends MediaBrowserServiceCompat {
             JSONObject o = items.getJSONObject(i);
             String id = o.getString("Id"), name = o.optString("Name", "");
             JSONObject tags = o.optJSONObject("ImageTags");
-            String icon = (tags != null && tags.has("Primary")) ? base + "/Items/" + id + "/Images/Primary?maxWidth=300" : null;
+            String icon = (tags != null && tags.has("Primary")) ? ArtProvider.uriFor(id).toString() : null;
             if (pid.equals("albums") || pid.startsWith("artist|")) {
                 l.add(item("album|" + id, name, o.optString("AlbumArtist", ""), icon, true));
             } else if (pid.equals("artists")) {
@@ -235,7 +236,8 @@ public class AutoService extends MediaBrowserServiceCompat {
                 }
                 String art = sb.length() > 0 ? sb.toString() : o.optString("AlbumArtist", "");
                 String alb = o.optString("AlbumId", "");
-                String ic = alb.isEmpty() ? null : base + "/Items/" + alb + "/Images/Primary?maxWidth=300";
+                String ic = (!alb.isEmpty() && o.has("AlbumPrimaryImageTag")) ? ArtProvider.uriFor(alb).toString()
+                    : ((tags != null && tags.has("Primary")) ? ArtProvider.uriFor(id).toString() : null);
                 l.add(item("track|" + id + "|" + kind + "|" + parent, name, art, ic, false));
             }
         }
