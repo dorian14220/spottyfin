@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.support.v4.media.MediaBrowserCompat;
 import android.support.v4.media.MediaDescriptionCompat;
@@ -36,6 +38,12 @@ public class AutoService extends MediaBrowserServiceCompat {
     private static AutoService instance;
     private MediaSessionCompat session;
     private final ExecutorService io = Executors.newFixedThreadPool(3);
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private Runnable watchdog;
+    private static final long ACTIONS = PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE
+        | PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+        | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_SEEK_TO
+        | PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID | PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH;
 
     private static final Set<String> ALLOWED = new HashSet<>(Arrays.asList(
         "com.google.android.projection.gearhead",
@@ -80,8 +88,9 @@ public class AutoService extends MediaBrowserServiceCompat {
     }
 
     private void apply() {
+        String title = (AutoState.title.isEmpty() && AutoState.waiting) ? "Chargement…" : AutoState.title;
         MediaMetadataCompat.Builder b = new MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, AutoState.title)
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, AutoState.artist)
             .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, AutoState.album)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, AutoState.duration);
@@ -91,16 +100,37 @@ public class AutoService extends MediaBrowserServiceCompat {
             b.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI, u);
         }
         session.setMetadata(b.build());
-        int st = !AutoState.has ? PlaybackStateCompat.STATE_NONE
-            : (AutoState.playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED);
-        long actions = PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE
-            | PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
-            | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_SEEK_TO
-            | PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID | PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH;
-        session.setPlaybackState(new PlaybackStateCompat.Builder()
-            .setActions(actions)
-            .setState(st, AutoState.position, AutoState.playing ? 1f : 0f, SystemClock.elapsedRealtime())
-            .build());
+        int st;
+        if (!AutoState.error.isEmpty()) st = PlaybackStateCompat.STATE_ERROR;
+        else if (AutoState.waiting && !AutoState.playing) st = PlaybackStateCompat.STATE_BUFFERING;
+        else if (!AutoState.has) st = PlaybackStateCompat.STATE_NONE;
+        else st = AutoState.playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
+        PlaybackStateCompat.Builder pb = new PlaybackStateCompat.Builder()
+            .setActions(ACTIONS)
+            .setState(st, AutoState.position, AutoState.playing ? 1f : 0f, SystemClock.elapsedRealtime());
+        if (st == PlaybackStateCompat.STATE_ERROR) {
+            pb.setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, AutoState.error);
+        }
+        session.setPlaybackState(pb.build());
+    }
+
+    /** Dit tout de suite à Android Auto que le chargement est en cours, puis signale l'erreur si l'appli ne répond pas. */
+    private void loading() {
+        AutoState.error = "";
+        AutoState.waiting = true;
+        apply();
+        if (watchdog != null) handler.removeCallbacks(watchdog);
+        watchdog = new Runnable() {
+            @Override
+            public void run() {
+                if (AutoState.waiting) {
+                    AutoState.waiting = false;
+                    AutoState.error = "Spottyfin ne répond pas. Ouvre l'appli sur le téléphone puis réessaie.";
+                    apply();
+                }
+            }
+        };
+        handler.postDelayed(watchdog, 12000);
     }
 
     private void send(String action, String id, String kind, String parent, String query, long pos) {
@@ -126,11 +156,15 @@ public class AutoService extends MediaBrowserServiceCompat {
         @Override
         public void onPlayFromMediaId(String mediaId, Bundle extras) {
             String[] p = mediaId.split("\\|", -1);
-            if (p.length >= 4 && p[0].equals("track")) send("playTrack", p[1], p[2], p[3], null, 0);
+            if (p.length >= 4 && p[0].equals("track")) {
+                loading();
+                send("playTrack", p[1], p[2], p[3], null, 0);
+            }
         }
 
         @Override
         public void onPlayFromSearch(String query, Bundle extras) {
+            loading();
             send("search", null, null, null, query == null ? "" : query, 0);
         }
     }

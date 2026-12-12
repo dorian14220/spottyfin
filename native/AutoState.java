@@ -11,6 +11,8 @@ final class AutoState {
     static volatile String album = "";
     static volatile String art = "";
     static volatile String artId = "";
+    static volatile boolean waiting = false;
+    static volatile String error = "";
     static volatile String lastBrowse = "";
     static volatile String lastError = "";
     static volatile String lastCmd = "";

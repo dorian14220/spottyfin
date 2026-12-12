@@ -60,9 +60,21 @@ public class AutoBridgePlugin extends Plugin {
             AutoState.art = d.optString("art", "");
             AutoState.artId = d.optString("artId", "");
             AutoState.has = !AutoState.title.isEmpty();
+            if (AutoState.has && AutoState.playing) {
+                AutoState.waiting = false;
+                AutoState.error = "";
+            }
             AutoService.refresh();
         } catch (Exception ignored) {
         }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setError(PluginCall call) {
+        AutoState.error = call.getData().optString("message", "Erreur");
+        AutoState.waiting = false;
+        AutoService.refresh();
         call.resolve();
     }
 

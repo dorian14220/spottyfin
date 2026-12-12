@@ -231,7 +231,7 @@ function src(t){return `${cfg.url}/Audio/${t.Id}/universal?`+new URLSearchParams
 function play(list,i){St.queue=list.slice();St.i=i;if(St.shuffle)mkOrder(i);askNotif();load(true)}
 function load(autoplay){
   const t=St.queue[St.i];if(!t)return;
-  au.src=src(t);if(autoplay)au.play().catch(()=>{});
+  au.src=src(t);if(autoplay)au.play().catch(e=>{er(e);autoFail(new Error("lecture bloquée : "+((e&&e.message)||e)))});
   const cov=t.AlbumId?img(t.AlbumId,600):img(t.Id,600);
   msMeta(t,cov);
   syncMini();renderFull();
@@ -678,6 +678,7 @@ async function autoSearch(s){
   const d=await api(`/Users/${cfg.uid}/Items`+q(p));
   if(d.Items.length)play(d.Items,0);
 }
+function autoFail(e){er(e);if(isNat&&N.AutoBridge)N.AutoBridge.setError({message:"Échec : "+((e&&e.message)||e)}).catch(()=>{})}
 function autoCmd(c){
   if(!c)return;
   if(c.action==="play")au.play();
@@ -685,8 +686,8 @@ function autoCmd(c){
   else if(c.action==="next")next();
   else if(c.action==="prev")prev();
   else if(c.action==="seek")au.currentTime=(c.position||0)/1000;
-  else if(c.action==="playTrack")autoPlay(c).catch(er);
-  else if(c.action==="search")autoSearch(c.query).catch(er);
+  else if(c.action==="playTrack")autoPlay(c).catch(autoFail);
+  else if(c.action==="search")autoSearch(c.query).catch(autoFail);
 }
 if(isNat&&N.AutoBridge)N.AutoBridge.addListener("command",autoCmd).catch(er);
 
