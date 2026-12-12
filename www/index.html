@@ -576,10 +576,23 @@ function jPoll(){
   const f=()=>{if(cfg.jt&&cfg.ju&&cfg.ju.role==="admin"&&$("#bb"))japi("/pending").then(d=>jBadge(d.items.length)).catch(()=>{})};
   f();jpt=setInterval(f,60000);
 }
+function scanInfo(sc){
+  if(!sc)return"";
+  let t;
+  if(!sc.exists)t=`Le dossier de réception est introuvable côté Jellyup (${sc.dir}) : vérifie le montage de /media/musique et la mise à jour de Jellyup.`;
+  else if(sc.errors&&sc.errors.length)t="Erreur de lecture : "+sc.errors.join(" ; ");
+  else if(!sc.found&&sc.recentInLibrary)t=`Dossier de réception vide, mais ${sc.recentInLibrary} fichier(s) audio récent(s) sont directement dans la bibliothèque : slskd ne télécharge pas dans le dossier de réception (vérifie le docker-compose de slskd).`;
+  else if(!sc.found)t=`Dossier de réception vide (${sc.dir}). Si un téléchargement est terminé dans « 2. En cours », slskd l'enregistre ailleurs.`;
+  else t=`Dossier de réception : ${sc.found} fichier(s) audio${sc.waiting?", "+sc.waiting+" en cours d'écriture":""}${sc.added?", "+sc.added+" ajouté(s)":""}.`;
+  return `<p class="sub" style="white-space:normal;margin-bottom:8px">${esc(t)}</p><button class="btn" id="jr" style="margin-bottom:10px">Actualiser</button>`;
+}
 async function jVal(){
-  const d=await japi("/pending"),b=$("#jb");jBadge(d.items.length);
-  if(!d.items.length){b.innerHTML='<p class="empty">Rien à valider.<br><small>Les fichiers téléchargés ou envoyés arrivent ici.</small></p>';return}
-  b.innerHTML='<p class="sub" style="white-space:normal;margin-bottom:8px">Valider range le fichier dans la bibliothèque (Artiste / Album) puis lance le scan de Jellyfin.</p>'+d.items.map(u=>`<div class="card2" data-id="${esc(u.id)}" data-cat="${esc(u.category||"")}"><div style="font-weight:600;word-break:break-word">${esc(u.original_name)}</div><div class="sub" style="white-space:normal">${esc(u.uploaded_by||"")} · ${esc(u.category||"?")} · ${((u.size||0)/1048576).toFixed(1)} Mo${u.duplicate_of_name?" · doublon probable":""}</div><div class="sub dest" style="white-space:normal;margin-top:4px">Destination : calcul…</div><button class="btn" data-a="play">Écouter</button><button class="btn p" data-a="ok">Valider</button><button class="btn" data-a="no">Rejeter</button></div>`).join("");
+  let sc=null;try{sc=await japi("/slskd/scan",{method:"POST"})}catch(e){if(e.message==="401")return}
+  const info=scanInfo(sc),d=await japi("/pending"),b=$("#jb");jBadge(d.items.length);
+  const bindR=()=>{const r=$("#jr");if(r)r.onclick=()=>jVal().catch(er)};
+  if(!d.items.length){b.innerHTML=info+'<p class="empty">Rien à valider.<br><small>Les fichiers téléchargés ou envoyés arrivent ici.</small></p>';bindR();return}
+  b.innerHTML=info+'<p class="sub" style="white-space:normal;margin-bottom:8px">Valider range le fichier dans la bibliothèque (Artiste / Album) puis lance le scan de Jellyfin.</p>'+d.items.map(u=>`<div class="card2" data-id="${esc(u.id)}" data-cat="${esc(u.category||"")}"><div style="font-weight:600;word-break:break-word">${esc(u.original_name)}</div><div class="sub" style="white-space:normal">${esc(u.uploaded_by||"")} · ${esc(u.category||"?")} · ${((u.size||0)/1048576).toFixed(1)} Mo${u.duplicate_of_name?" · doublon probable":""}</div><div class="sub dest" style="white-space:normal;margin-top:4px">Destination : calcul…</div><button class="btn" data-a="play">Écouter</button><button class="btn p" data-a="ok">Valider</button><button class="btn" data-a="no">Rejeter</button></div>`).join("");
+  bindR();
   b.querySelectorAll(".card2").forEach(r=>{
     const id=r.dataset.id,music=r.dataset.cat==="Musique",dest=r.querySelector(".dest");
     if(music)japi("/slskd/dest/"+id).then(x=>{dest.textContent="Sera rangé dans : Musique / "+x.path+(x.exists?" (existe déjà)":"")}).catch(()=>{dest.textContent="Destination : dossier Musique"});
