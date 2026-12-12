@@ -74,6 +74,16 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;heigh
 #upd{display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--s2)}
 #upd span{flex:1}
 .nat #bk,.nat #cl{display:none}
+#bnav{display:flex;border-top:1px solid var(--s2);background:var(--s1);padding-bottom:env(safe-area-inset-bottom,0px)}
+#bnav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;color:var(--mu);font-size:11px;position:relative}
+#bnav button.on{color:var(--ac)}
+.bdg{position:absolute;top:3px;left:calc(50% + 6px);background:var(--ac2);color:#fff;border-radius:99px;font-size:10px;min-width:16px;padding:0 4px;text-align:center;font-style:normal}
+.bdg2{margin-left:6px;background:var(--ac2);color:#fff;border-radius:99px;font-size:11px;padding:0 6px}
+.card2{background:var(--s1);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.card2 h3{margin-bottom:6px}
+.card2 .btn{margin:6px 6px 0 0}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ac);margin-right:6px;animation:pl 1s infinite}
+@keyframes pl{50%{opacity:.2}}
 .ic svg{display:block}
 #mini .ic{width:38px}
 </style>
@@ -124,17 +134,32 @@ function loginView(msg=""){
 }
 
 function shell(){
-  app.innerHTML=`<header><h1>Spotty<b>fin</b></h1><button class="ic" id="dg" aria-label="Réglages">⚙</button><button class="ic" id="so" title="Déconnexion" aria-label="Déconnexion">⏻</button></header>
+  app.innerHTML=`<header><h1>Spotty<b>fin</b></h1></header>
   <nav class="tabs" id="tabs"></nav><main id="main"></main>
-  <div id="mini" role="button" tabindex="0" aria-label="Ouvrir le lecteur"><img id="mi" alt=""><div class="t"><span id="mt"></span><span class="sub" id="ma"></span></div><button class="ic" id="msh" aria-label="Aléatoire">${ICO.sh}</button><button class="ic" id="mp" aria-label="Lecture/Pause">▶</button><button class="ic" id="mn" aria-label="Suivant">⏭</button></div>`;
-  $("#dg").onclick=showDiag;$("#so").onclick=()=>{au.pause();St.queue=[];St.i=-1;cfg.token=null;save();loginView()};
+  <div id="mini" role="button" tabindex="0" aria-label="Ouvrir le lecteur"><img id="mi" alt=""><div class="t"><span id="mt"></span><span class="sub" id="ma"></span></div><button class="ic" id="msh" aria-label="Aléatoire">${ICO.sh}</button><button class="ic" id="mp" aria-label="Lecture/Pause">▶</button><button class="ic" id="mn" aria-label="Suivant">⏭</button></div>
+  <nav id="bnav">${SECS.map(([k,l,d])=>`<button data-s="${k}">${SV(d)}<span>${l}</span>${k==="add"?'<i class="bdg" id="bb" style="display:none"></i>':""}</button>`).join("")}</nav>`;
+  $("#bnav").querySelectorAll("button").forEach(b=>b.onclick=()=>switchSec(b.dataset.s));
   $("#mini").onclick=()=>{if(Date.now()-sw<400)return;openFull()};swipe($("#mini"));checkUpdate();autoCreds();$("#msh").onclick=(e)=>{e.stopPropagation();setShuffle(!St.shuffle)};$("#mp").onclick=(e)=>{e.stopPropagation();toggle()};$("#mn").onclick=(e)=>{e.stopPropagation();next()};
-  tabs();go(St.tab);syncMini();
+  tabs();go(secKey());syncMini();jPoll();
+}
+function jSubs(){
+  const adm=cfg.ju&&cfg.ju.role==="admin";
+  return adm?[["find","1. Chercher"],["dl","2. En cours"],["val","3. À valider"],["hist","4. Terminés"],["send","Envoyer"]]:[["send","Envoyer"]];
+}
+function subs(){
+  if(St.sec==="music")return [["tracks","Titres"],["albums","Albums"],["artists","Artistes"],["playlists","Playlists"]];
+  if(St.sec==="add")return cfg.jt?jSubs():null;
+  return null;
 }
 function tabs(){
-  const T=[["tracks","Titres"],["albums","Albums"],["artists","Artistes"],["playlists","Playlists"],["search","Recherche"],["jellyup","Jellyup"]];
-  $("#tabs").innerHTML=T.map(([k,l])=>`<button class="tab ${St.tab===k&&!St.view?"on":""}" data-k="${k}">${l}</button>`).join("");
-  $("#tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>switchTab(b.dataset.k));
+  const sb=subs(),t=$("#tabs");if(!t)return;
+  t.style.display=sb?"flex":"none";
+  if(sb){
+    const cur=St.sec==="add"?J.sub:St.tab;
+    t.innerHTML=sb.map(([k,l])=>`<button class="tab ${cur===k&&!St.view?"on":""}" data-k="${k}">${l}${k==="val"&&JB.n?`<span class="bdg2">${JB.n}</span>`:""}</button>`).join("");
+    t.querySelectorAll(".tab").forEach(b=>b.onclick=()=>pick(b.dataset.k));
+  }
+  $("#bnav").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.s===St.sec));
 }
 const q=(o)=>"?"+new URLSearchParams({...o,userId:cfg.uid}).toString();
 const main=()=>$("#main");
@@ -150,6 +175,7 @@ async function go(k){
     else if(k==="tracks"){tracksView()}
     else if(k==="search"){searchView()}
     else if(k==="jellyup"){jellyupView()}
+    else if(k==="settings"){settingsView()}
   }catch(e){fail(e)}
 }
 function grid(items,type){
@@ -406,23 +432,40 @@ async function checkUpdate(m){
 }
 
 /* Bouton retour Android : une étape en arrière à chaque appui */
-St.layers=[];St.stack=[];St.pendingTab=null;
+St.layers=[];St.stack=[];St.pendingTab=null;St.sec="music";St.pendingSec=null;
 function pushLayer(f,detail){St.layers.push({f,detail:!!detail});history.pushState({d:St.layers.length},"")}
-function render(){if(St.view)openView(St.view.type,St.view.id);else{tabs();go(St.tab)}}
+function render(){if(St.view)openView(St.view.type,St.view.id);else{tabs();go(secKey())}}
 function open(type,id){
   if(St.view)St.stack.push(St.view);
   pushLayer(()=>{St.view=St.stack.pop()||null},true);
   openView(type,id);
 }
+const SECS=[
+  ["music","Musique","M9 18V5l12-2v13M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
+  ["search","Recherche","M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35"],
+  ["add","Ajouter","M12 5v14M5 12h14"],
+  ["set","Réglages","M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"]
+];
+const secKey=()=>St.sec==="music"?St.tab:St.sec==="search"?"search":St.sec==="add"?"jellyup":"settings";
+function pick(k){
+  if(St.sec==="add"){J.sub=k;St.view=null;tabs();go("jellyup")}
+  else switchTab(k);
+}
+function switchSec(sec){
+  const dl=St.layers.filter(l=>l.detail).length;
+  if(dl){St.pendingSec=sec;history.go(-dl)}
+  else{St.sec=sec;St.view=null;St.stack=[];tabs();go(secKey())}
+}
 function switchTab(k){
   const dl=St.layers.filter(l=>l.detail).length;
   if(dl){St.pendingTab=k;history.go(-dl)}
-  else{St.view=null;St.stack=[];St.tab=k;tabs();go(k)}
+  else{St.view=null;St.stack=[];St.sec="music";St.tab=k;tabs();go(k)}
 }
 window.addEventListener("popstate",()=>{
   const target=(history.state&&history.state.d)||0;let rd=false;
   while(St.layers.length>target){const l=St.layers.pop();l.f();if(l.detail)rd=true}
-  if(St.pendingTab){St.tab=St.pendingTab;St.pendingTab=null;St.view=null;St.stack=[];rd=true}
+  if(St.pendingTab){St.sec="music";St.tab=St.pendingTab;St.pendingTab=null;St.view=null;St.stack=[];rd=true}
+  if(St.pendingSec){St.sec=St.pendingSec;St.pendingSec=null;St.view=null;St.stack=[];rd=true}
   if(rd)render();
 });
 if(isNat){
@@ -430,6 +473,21 @@ if(isNat){
   if(N.App)N.App.addListener("backButton",()=>{if(St.layers.length)history.back();else N.App.minimizeApp()});
 }
 
+async function settingsView(){
+  let perm="inconnue",ad={};
+  try{perm=(await N.LocalNotifications.checkPermissions()).display}catch(e){perm="indisponible"}
+  try{ad=await N.AutoBridge.getStatus()}catch(e){ad={error:"extension absente"}}
+  const jin=!!cfg.jt;
+  main().innerHTML=`<div class="card2"><h3>Jellyfin</h3><p class="sub" style="white-space:normal">${esc(cfg.url||"")} · ${esc(cfg.name||"")}</p><button class="btn" id="s1">Déconnexion</button></div>
+  <div class="card2"><h3>Jellyup et slskd</h3><p class="sub" style="white-space:normal">${jin?"Connecté : "+esc(cfg.jurl)+" ("+esc(cfg.jname||"")+", "+esc((cfg.ju&&cfg.ju.role)||"")+")":"Non connecté : va dans Ajouter pour te connecter."}</p><button class="btn" id="s2">Tester slskd</button>${jin?'<button class="btn" id="s3">Déconnexion Jellyup</button>':""}</div>
+  <div class="card2"><h3>Application</h3><p class="sub" style="white-space:normal;line-height:1.7">Version : ${BUILD||"navigateur"}<br>Extension lecteur : ${MS?"présente":"absente"}<br>Notifications : ${esc(perm)}<br>Android Auto : ${ad.alive?"connecté":"inactif"}<br>Dernière navigation : ${esc(ad.browse||"aucune")}<br>Dernière commande : ${esc(ad.cmd||"aucune")}<br>Erreur Android Auto : ${esc(ad.error||"aucune")}<br>Dernière erreur lecteur : ${esc(DG.err)}</p><button class="btn p" id="s4">Mises à jour</button><button class="btn" id="s5">Autoriser les notifications</button><button class="btn" id="s6">Tester une notification</button></div>`;
+  $("#s1").onclick=()=>{au.pause();St.queue=[];St.i=-1;cfg.token=null;save();loginView()};
+  $("#s2").onclick=async()=>{if(!cfg.jt){toast("Connecte-toi d'abord dans Ajouter");return}try{await japi("/slskd/transfers");toast("slskd répond")}catch(e){toast("slskd : "+((e&&e.message)||e))}};
+  if(jin)$("#s3").onclick=()=>{cfg.jt=null;save();jBadge(0);settingsView()};
+  $("#s4").onclick=()=>checkUpdate(true);
+  $("#s5").onclick=async()=>{try{const r=await N.LocalNotifications.requestPermissions();toast("Autorisation : "+r.display)}catch(e){toast("Indisponible")}};
+  $("#s6").onclick=async()=>{try{await N.LocalNotifications.schedule({notifications:[{id:42,title:"Spottyfin",body:"Test de notification"}]});toast("Notification envoyée")}catch(e){toast("Échec : "+((e&&e.message)||e))}};
+}
 async function showDiag(){
   let perm="inconnue",ad={};
   try{perm=(await N.LocalNotifications.checkPermissions()).display}catch(e){perm="indisponible"}
@@ -465,21 +523,22 @@ function jellyupView(msg=""){
         const r=await JF(u+"/api/token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#jn").value.trim(),password:$("#jp").value})});
         const d=await r.json().catch(()=>({}));
         if(!r.ok)throw new Error(d.error||("Erreur "+r.status));
-        cfg.jurl=u;cfg.jname=$("#jn").value.trim();cfg.jt=d.token;cfg.ju=d.user;save();jellyupView();
+        cfg.jurl=u;cfg.jname=$("#jn").value.trim();cfg.jt=d.token;cfg.ju=d.user;save();J.init=0;jellyupView();jPoll()
       }catch(er2){$("#je").textContent=er2 instanceof TypeError?"Jellyup injoignable (adresse, réseau ou mise à jour du serveur).":er2.message}
     };
     return;
   }
   const adm=cfg.ju&&cfg.ju.role==="admin";
-  const S=[["send","Envoyer"],["mine","Mes envois"],...(adm?[["find","Chercher"],["dl","Téléchargements"],["val","Validation"]]:[])];
-  main().innerHTML=`<div class="tabs" style="padding:0 0 10px">${S.map(([k,l])=>`<button class="tab ${J.sub===k?"on":""}" data-k="${k}">${l}</button>`).join("")}<button class="tab" id="jo">Déconnexion</button></div><div id="jb"></div>`;
-  main().querySelectorAll(".tab[data-k]").forEach(b=>b.onclick=()=>{J.sub=b.dataset.k;jellyupView()});
-  $("#jo").onclick=()=>{cfg.jt=null;save();jellyupView()};
-  ({send:jSend,mine:jMine,find:jFind,dl:jDl,val:jVal}[J.sub]||jSend)().catch(e=>{if(e.message!=="401")$("#jb").innerHTML=`<p class="empty">Erreur : ${esc(e.message)}</p>`});
+  if(!J.init){J.init=1;J.sub=adm?"find":"send"}
+  if(!jSubs().some(([k])=>k===J.sub))J.sub=jSubs()[0][0];
+  tabs();
+  main().innerHTML='<div id="jb"></div>';
+  ({send:jSend,find:jFind,dl:jDl,val:jVal,hist:jHist}[J.sub]||jSend)().catch(e=>{if(e.message!=="401")$("#jb").innerHTML=`<p class="empty">Erreur : ${esc(e.message)}</p>`});
 }
 async function jSend(){
   const c=await japi("/config"),cats=c.categories||["Musique"];
-  $("#jb").innerHTML=`<p class="sub" style="white-space:normal">Choisis des fichiers : un admin doit les valider avant qu'ils arrivent dans Jellyfin.</p><select id="jc" style="width:100%;margin:10px 0;padding:12px;border-radius:10px;background:var(--s1);color:var(--tx);border:1px solid var(--s2)">${cats.map(x=>`<option ${x==="Musique"?"selected":""}>${esc(x)}</option>`).join("")}</select><input id="jf" type="file" multiple accept="audio/*,.flac,.mp3,.m4a,.opus,.ogg,.wav,.aac"><div id="jq" style="margin-top:12px"></div>`;
+  $("#jb").innerHTML=`<p class="sub" style="white-space:normal">Choisis des fichiers : un admin doit les valider avant qu'ils arrivent dans Jellyfin.</p><select id="jc" style="width:100%;margin:10px 0;padding:12px;border-radius:10px;background:var(--s1);color:var(--tx);border:1px solid var(--s2)">${cats.map(x=>`<option ${x==="Musique"?"selected":""}>${esc(x)}</option>`).join("")}</select><input id="jf" type="file" multiple accept="audio/*,.flac,.mp3,.m4a,.opus,.ogg,.wav,.aac"><div id="jq" style="margin-top:12px"></div><h3 style="margin:18px 0 6px">Mes envois</h3><div id="jm"></div>`;
+  jMine().catch(er);
   $("#jf").onchange=async(e)=>{const fs=[...e.target.files];e.target.value="";for(const f of fs)await jUp(f,$("#jc").value,c.chunkSize||5242880)};
 }
 async function jUp(f,cat,cs){
@@ -499,61 +558,80 @@ async function jUp(f,cat,cs){
 }
 async function jMine(){
   const d=await japi("/my-uploads");
-  $("#jb").innerHTML=d.items.length?d.items.map(u=>`<div class="row"><div class="t"><span>${esc(u.original_name)}</span><span class="sub">${esc(JST[u.status]||u.status)}${u.category?" · "+esc(u.category):""}</span></div></div>`).join(""):'<p class="empty">Aucun envoi.</p>';
+  $("#jm").innerHTML=d.items.length?d.items.map(u=>`<div class="row"><div class="t"><span>${esc(u.original_name)}</span><span class="sub">${esc(JST[u.status]||u.status)}${u.category?" · "+esc(u.category):""}</span></div></div>`).join(""):'<p class="empty">Aucun envoi.</p>';
 }
 let jp=null;
+const JB={n:0};
+function jBadge(n){JB.n=n;const b=$("#bb");if(b){b.style.display=n?"":"none";b.textContent=n}if(St.sec==="add"&&!St.view)tabs()}
+let jpt=null;
+function jPoll(){
+  clearInterval(jpt);
+  const f=()=>{if(cfg.jt&&cfg.ju&&cfg.ju.role==="admin"&&$("#bb"))japi("/pending").then(d=>jBadge(d.items.length)).catch(()=>{})};
+  f();jpt=setInterval(f,60000);
+}
 async function jVal(){
-  const d=await japi("/pending"),b=$("#jb");
-  if(!d.items.length){b.innerHTML='<p class="empty">Rien à valider.</p>';return}
-  b.innerHTML=d.items.map(u=>`<div class="row" style="flex-wrap:wrap" data-id="${esc(u.id)}"><div class="t" style="flex-basis:100%"><span>${esc(u.original_name)}</span><span class="sub">${esc(u.uploaded_by||"")} · ${esc(u.category||"?")} · ${((u.size||0)/1048576).toFixed(1)} Mo${u.duplicate_of_name?" · doublon probable":""}</span></div><button class="btn" data-a="play">Écouter</button><button class="btn p" data-a="ok">Valider</button><button class="btn" data-a="no">Rejeter</button></div>`).join("");
-  b.querySelectorAll(".row").forEach(r=>{
-    const id=r.dataset.id;
-    const act=async(path,body)=>{
-      try{await japi(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});r.remove();toast("Fait")}
-      catch(e){if(e.code==="exists"&&confirm("Un fichier du même nom existe déjà. Le remplacer ?"))return act(path,{...body,overwrite:true});toast("Échec : "+e.message)}
+  const d=await japi("/pending"),b=$("#jb");jBadge(d.items.length);
+  if(!d.items.length){b.innerHTML='<p class="empty">Rien à valider.<br><small>Les fichiers téléchargés ou envoyés arrivent ici.</small></p>';return}
+  b.innerHTML='<p class="sub" style="white-space:normal;margin-bottom:8px">Valider range le fichier dans la bibliothèque (Artiste / Album) puis lance le scan de Jellyfin.</p>'+d.items.map(u=>`<div class="card2" data-id="${esc(u.id)}" data-cat="${esc(u.category||"")}"><div style="font-weight:600;word-break:break-word">${esc(u.original_name)}</div><div class="sub" style="white-space:normal">${esc(u.uploaded_by||"")} · ${esc(u.category||"?")} · ${((u.size||0)/1048576).toFixed(1)} Mo${u.duplicate_of_name?" · doublon probable":""}</div><div class="sub dest" style="white-space:normal;margin-top:4px">Destination : calcul…</div><button class="btn" data-a="play">Écouter</button><button class="btn p" data-a="ok">Valider</button><button class="btn" data-a="no">Rejeter</button></div>`).join("");
+  b.querySelectorAll(".card2").forEach(r=>{
+    const id=r.dataset.id,music=r.dataset.cat==="Musique",dest=r.querySelector(".dest");
+    if(music)japi("/slskd/dest/"+id).then(x=>{dest.textContent="Sera rangé dans : Musique / "+x.path+(x.exists?" (existe déjà)":"")}).catch(()=>{dest.textContent="Destination : dossier Musique"});
+    else dest.textContent="Destination : dossier "+(r.dataset.cat||"de la catégorie");
+    const act=async(path,body,msg)=>{
+      try{const x=await japi(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});r.remove();jBadge(Math.max(0,JB.n-1));toast(msg?msg(x):"Fait")}
+      catch(e){if(e.code==="exists"&&confirm("Un fichier identique existe déjà. Le remplacer ?"))return act(path,{...body,overwrite:true},msg);toast("Échec : "+e.message)}
     };
     r.querySelector('[data-a="play"]').onclick=()=>{au.pause();if(jp)jp.pause();jp=new Audio(`${cfg.jurl}/api/uploads/${id}/preview?token=${encodeURIComponent(cfg.jt)}`);jp.play().catch(()=>toast("Aperçu impossible pour ce format"))};
-    r.querySelector('[data-a="ok"]').onclick=()=>act("/approve/"+id);
+    r.querySelector('[data-a="ok"]').onclick=()=>music?act("/slskd/approve/"+id,{},x=>"Rangé dans Musique / "+x.dest+". Jellyfin scanne, le titre apparaît dans Titres dans environ une minute."):act("/approve/"+id,{},()=>"Validé, Jellyfin scanne");
     r.querySelector('[data-a="no"]').onclick=()=>act("/reject/"+id);
   });
+}
+async function jHist(){
+  const d=await japi("/history"),b=$("#jb"),L={approved:"Validé",rejected:"Rejeté",pending:"En attente"};
+  b.innerHTML='<p class="sub" style="white-space:normal;margin-bottom:8px">Parcours : slskd, puis À valider, puis bibliothèque, puis Jellyfin.</p>'+(d.items.length?d.items.slice(0,40).map(u=>{const p=String(u.final_path||"").split("/").slice(-3).join(" / ");return `<div class="row"><div class="t"><span>${esc(u.original_name)}</span><span class="sub">${esc(L[u.status]||u.status)}${u.status==="approved"&&p?" · "+esc(p):""} · ${esc(String(u.updated_at||"").slice(0,16))}</span></div></div>`}).join(""):'<p class="empty">Aucun historique.</p>');
 }
 
 /* Jellyup : recherche et téléchargement via slskd (admin) */
 let jsid=0,jt=null;const jdone=new Set();
 async function jFind(){
-  $("#jb").innerHTML=`<div style="display:flex;gap:8px"><input id="fq" type="search" placeholder="Artiste, album, titre…"><button class="btn p" id="fg">Chercher</button></div><div id="fr" style="margin-top:10px"></div>`;
+  $("#jb").innerHTML=`<div style="display:flex;gap:8px"><input id="fq" type="search" placeholder="Artiste, album, titre…"><button class="btn p" id="fg">Chercher</button></div><p class="sub" style="white-space:normal;margin-top:6px">Touche ↓ pour télécharger : le fichier passe dans « 2. En cours », puis « 3. À valider ».</p><div id="fr" style="margin-top:10px"></div>`;
   $("#fg").onclick=()=>jSearch($("#fq").value.trim());
   $("#fq").onkeydown=(e)=>{if(e.key==="Enter")jSearch(e.target.value.trim())};
 }
 async function jSearch(q){
   if(q.length<2)return;
-  const my=++jsid;$("#fr").innerHTML='<p class="empty">Recherche en cours…</p>';
+  const my=++jsid,o=$("#fr");
+  o.innerHTML='<div id="fs" class="sub" style="margin:4px 0 8px;white-space:normal"><span class="dot"></span>Recherche lancée…</div><div id="fl"></div>';
+  const seen=new Set(),items=[];
+  $("#fl").onclick=async(e)=>{
+    const b=e.target.closest(".add");if(!b||b.disabled)return;
+    const x=items[+b.dataset.i];
+    try{await japi("/slskd/download",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:x.user,files:[{filename:x.file,size:x.size}]})});jdone.add(x.file);b.textContent="✓";b.disabled=true;toast("Téléchargement lancé : suis-le dans 2. En cours")}
+    catch(er2){toast("Échec : "+er2.message)}
+  };
+  const stat=(fin,st)=>{const f=$("#fs");if(!f)return;f.innerHTML=(fin?"":'<span class="dot"></span>')+`${items.length} résultat${items.length>1?"s":""}${st?` · slskd : ${st.responses} réponses, ${st.files} fichiers`:""}${fin?" · terminé":" · en cours…"}`;if(fin&&!items.length)$("#fl").innerHTML='<p class="empty">Aucun résultat audio.</p>'};
   try{
     const {id}=await japi("/slskd/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({q})});
-    let fin=false,last=[],lst=null;
-    for(let i=0;i<20&&!fin;i++){
-      await new Promise(r=>setTimeout(r,2500));
-      if(my!==jsid||!$("#fr"))return;
+    let fin=false,st=null;
+    for(let i=0;i<40&&!fin;i++){
+      await new Promise(r=>setTimeout(r,1500));
+      if(my!==jsid||!$("#fl"))return;
       const d=await japi("/slskd/search/"+id);
-      last=d.items;fin=d.done;lst=d.stats;jShow(d.items,fin,lst);
+      st=d.stats;fin=d.done;
+      const fresh=d.items.filter(x=>!seen.has(x.user+"|"+x.file));
+      if(fresh.length){
+        const off=items.length;fresh.forEach(x=>{seen.add(x.user+"|"+x.file);items.push(x)});
+        $("#fl").insertAdjacentHTML("beforeend",fresh.map((x,k)=>`<div class="trk"><div class="row" style="cursor:default"><div class="t"><span>${esc(x.name)}</span><span class="sub">${esc(x.user)} · ${(x.size/1048576).toFixed(1)} Mo${x.bitRate?" · "+x.bitRate+" kbps":""}${x.free?"":" · file d'attente"}</span></div></div><button class="add" data-i="${off+k}" aria-label="Télécharger" ${jdone.has(x.file)?"disabled":""}>${jdone.has(x.file)?"✓":"↓"}</button></div>`).join(""));
+      }
+      stat(fin,st);
     }
-    if(!fin)jShow(last,true,lst);
+    stat(true,st);
   }catch(e){if(e.message!=="401"&&$("#fr"))$("#fr").innerHTML=`<p class="empty">Erreur : ${esc(e.message)}</p>`}
-}
-function jShow(items,done,st){
-  const o=$("#fr");if(!o)return;
-  if(!items.length){o.innerHTML=`<p class="empty">${done?"Aucun résultat audio.":"Recherche en cours…"}${st?`<br><small>slskd : ${st.responses} réponses, ${st.files} fichiers (${esc(st.state)})</small>`:""}</p>`;return}
-  o.innerHTML=items.map((x,i)=>`<div class="trk"><div class="row" style="cursor:default"><div class="t"><span>${esc(x.name)}</span><span class="sub">${esc(x.user)} · ${(x.size/1048576).toFixed(1)} Mo${x.bitRate?" · "+x.bitRate+" kbps":""}${x.free?"":" · file d'attente"}</span></div></div><button class="add" data-i="${i}" aria-label="Télécharger" ${jdone.has(x.file)?"disabled":""}>${jdone.has(x.file)?"✓":"↓"}</button></div>`).join("")+(done?"":'<p class="sub" style="text-align:center">Recherche en cours…</p>');
-  o.querySelectorAll(".add:not([disabled])").forEach(b=>b.onclick=async()=>{
-    const x=items[+b.dataset.i];
-    try{await japi("/slskd/download",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:x.user,files:[{filename:x.file,size:x.size}]})});jdone.add(x.file);b.textContent="✓";b.disabled=true;toast("Téléchargement lancé")}
-    catch(e){toast("Échec : "+e.message)}
-  });
 }
 async function jDl(){
   const d=await japi("/slskd/transfers"),b=$("#jb");if(!b)return;
-  b.innerHTML=d.items.length?d.items.map(x=>`<div class="row"><div class="t"><span>${esc(x.name)}</span><span class="sub">${esc(x.user)} · ${esc(x.state)}${x.percent!=null&&x.active?" · "+Math.round(x.percent)+" %":""}</span></div></div>`).join("")+'<p class="sub" style="text-align:center;margin-top:10px;white-space:normal">Les fichiers terminés arrivent dans Validation.</p>':'<p class="empty">Aucun téléchargement.</p>';
-  clearTimeout(jt);jt=setTimeout(()=>{if(J.sub==="dl"&&$("#jb"))jDl().catch(()=>{})},5000);
+  b.innerHTML=d.items.length?d.items.map(x=>`<div class="row"><div class="t"><span>${esc(x.name)}</span><span class="sub">${esc(x.user)} · ${esc(x.state)}${x.percent!=null&&x.active?" · "+Math.round(x.percent)+" %":""}</span></div></div>`).join("")+'<p class="sub" style="text-align:center;margin-top:10px;white-space:normal">Les fichiers terminés arrivent dans « 3. À valider ».</p>':'<p class="empty">Aucun téléchargement.</p>';
+  clearTimeout(jt);jt=setTimeout(()=>{if(J.sub==="dl"&&St.sec==="add"&&$("#jb"))jDl().catch(()=>{})},3000);
 }
 
 /* Android Auto : état de lecture envoyé au service natif, commandes de la voiture reçues */

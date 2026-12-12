@@ -151,8 +151,11 @@ public class AutoService extends MediaBrowserServiceCompat {
                 try {
                     out = children(parentId);
                     AutoState.lastBrowse = parentId + " : " + out.size() + " éléments";
+                    if (out.isEmpty()) out.add(item("empty", "Aucun élément", null, null, false));
                 } catch (Exception e) {
                     AutoState.lastError = parentId + " : " + e.getMessage();
+                    out = new ArrayList<>();
+                    out.add(item("error", "Erreur : " + e.getMessage(), null, null, false));
                 }
                 result.sendResult(out);
             }
@@ -201,7 +204,17 @@ public class AutoService extends MediaBrowserServiceCompat {
         } else {
             return l;
         }
-        JSONArray items = new JSONObject(get(base + path, tok)).getJSONArray("Items");
+        JSONArray items;
+        try {
+            items = new JSONObject(get(base + path, tok)).getJSONArray("Items");
+        } catch (Exception e) {
+            if (!pid.startsWith("playlist|")) throw e;
+            items = new JSONArray();
+        }
+        if (items.length() == 0 && pid.startsWith("playlist|")) {
+            items = new JSONObject(get(base + "/Users/" + uid + "/Items?ParentId=" + parent
+                + "&IncludeItemTypes=Audio&Limit=300", tok)).getJSONArray("Items");
+        }
         for (int i = 0; i < items.length(); i++) {
             JSONObject o = items.getJSONObject(i);
             String id = o.getString("Id"), name = o.optString("Name", "");
@@ -235,6 +248,8 @@ public class AutoService extends MediaBrowserServiceCompat {
         c.setReadTimeout(15000);
         c.setRequestProperty("X-Emby-Authorization",
             "MediaBrowser Client=\"Spottyfin Auto\", Device=\"Android Auto\", DeviceId=\"spottyfin-auto\", Version=\"1.0\", Token=\"" + tok + "\"");
+        int code = c.getResponseCode();
+        if (code >= 400) { c.disconnect(); throw new IOException("HTTP " + code); }
         try (InputStream in = c.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
             byte[] buf = new byte[8192];
             int n;
