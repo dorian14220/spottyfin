@@ -530,19 +530,19 @@ async function jSearch(q){
   const my=++jsid;$("#fr").innerHTML='<p class="empty">Recherche en cours…</p>';
   try{
     const {id}=await japi("/slskd/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({q})});
-    let fin=false,last=[];
+    let fin=false,last=[],lst=null;
     for(let i=0;i<20&&!fin;i++){
       await new Promise(r=>setTimeout(r,2500));
       if(my!==jsid||!$("#fr"))return;
       const d=await japi("/slskd/search/"+id);
-      last=d.items;fin=d.done;jShow(d.items,fin);
+      last=d.items;fin=d.done;lst=d.stats;jShow(d.items,fin,lst);
     }
-    if(!fin)jShow(last,true);
+    if(!fin)jShow(last,true,lst);
   }catch(e){if(e.message!=="401"&&$("#fr"))$("#fr").innerHTML=`<p class="empty">Erreur : ${esc(e.message)}</p>`}
 }
-function jShow(items,done){
+function jShow(items,done,st){
   const o=$("#fr");if(!o)return;
-  if(!items.length){o.innerHTML=`<p class="empty">${done?"Aucun résultat.":"Recherche en cours…"}</p>`;return}
+  if(!items.length){o.innerHTML=`<p class="empty">${done?"Aucun résultat audio.":"Recherche en cours…"}${st?`<br><small>slskd : ${st.responses} réponses, ${st.files} fichiers (${esc(st.state)})</small>`:""}</p>`;return}
   o.innerHTML=items.map((x,i)=>`<div class="trk"><div class="row" style="cursor:default"><div class="t"><span>${esc(x.name)}</span><span class="sub">${esc(x.user)} · ${(x.size/1048576).toFixed(1)} Mo${x.bitRate?" · "+x.bitRate+" kbps":""}${x.free?"":" · file d'attente"}</span></div></div><button class="add" data-i="${i}" aria-label="Télécharger" ${jdone.has(x.file)?"disabled":""}>${jdone.has(x.file)?"✓":"↓"}</button></div>`).join("")+(done?"":'<p class="sub" style="text-align:center">Recherche en cours…</p>');
   o.querySelectorAll(".add:not([disabled])").forEach(b=>b.onclick=async()=>{
     const x=items[+b.dataset.i];
