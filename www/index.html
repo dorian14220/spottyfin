@@ -82,6 +82,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;heigh
 .card2{background:var(--s1);border-radius:12px;padding:12px 14px;margin-bottom:10px}
 .card2 h3{margin-bottom:6px}
 .card2 .btn{margin:6px 6px 0 0}
+.pls{width:100%;margin-top:8px;padding:10px;border-radius:10px;background:var(--s2);color:var(--tx);border:1px solid var(--s2);font:inherit}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ac);margin-right:6px;animation:pl 1s infinite}
 @keyframes pl{50%{opacity:.2}}
 .ic svg{display:block}
@@ -568,7 +569,21 @@ async function jMine(){
   $("#jm").innerHTML=d.items.length?d.items.map(u=>`<div class="row"><div class="t"><span>${esc(u.original_name)}</span><span class="sub">${esc(JST[u.status]||u.status)}${u.category?" · "+esc(u.category):""}</span></div></div>`).join(""):'<p class="empty">Aucun envoi.</p>';
 }
 let jp=null;
-const JB={n:0};
+const JB={n:0},PL={items:[]};
+async function loadPL(){
+  try{PL.items=(await api(`/Users/${cfg.uid}/Items`+q({IncludeItemTypes:"Playlist",Recursive:true,SortBy:"SortName"}))).Items}catch(e){PL.items=[]}
+}
+const plOpts=(first)=>`<option value="">${first}</option>`+PL.items.map(p=>`<option value="${esc(p.Id)}">${esc(p.Name)}</option>`).join("")+'<option value="__new">+ Nouvelle playlist…</option>';
+async function plNew(sel,all){
+  const n=(prompt("Nom de la nouvelle playlist")||"").trim();
+  if(!n){sel.value="";return}
+  try{
+    const r=await api("/Playlists",{method:"POST",body:JSON.stringify({Name:n,UserId:cfg.uid,MediaType:"Audio"})});
+    PL.items.push({Id:r.Id,Name:n});
+    all.forEach(x=>x.insertBefore(new Option(n,r.Id),x.querySelector('option[value="__new"]')));
+    sel.value=r.Id;
+  }catch(e){toast("Création impossible : "+e.message);sel.value=""}
+}
 function jBadge(n){JB.n=n;const b=$("#bb");if(b){b.style.display=n?"":"none";b.textContent=n}if(St.sec==="add"&&!St.view)tabs()}
 let jpt=null;
 function jPoll(){
@@ -589,10 +604,16 @@ function scanInfo(sc){
 async function jVal(){
   let sc=null;try{sc=await japi("/slskd/scan",{method:"POST"})}catch(e){if(e.message==="401")return}
   const info=scanInfo(sc),d=await japi("/pending"),b=$("#jb");jBadge(d.items.length);
+  if(d.items.some(u=>u.category==="Musique"))await loadPL();
   const bindR=()=>{const r=$("#jr");if(r)r.onclick=()=>jVal().catch(er)};
   if(!d.items.length){b.innerHTML=info+'<p class="empty">Rien à valider.<br><small>Les fichiers téléchargés ou envoyés arrivent ici.</small></p>';bindR();return}
-  b.innerHTML=info+'<p class="sub" style="white-space:normal;margin-bottom:8px">Valider range le fichier dans la bibliothèque (Artiste / Album) puis lance le scan de Jellyfin.</p>'+d.items.map(u=>`<div class="card2" data-id="${esc(u.id)}" data-cat="${esc(u.category||"")}"><div style="font-weight:600;word-break:break-word">${esc(u.original_name)}</div><div class="sub" style="white-space:normal">${esc(u.uploaded_by||"")} · ${esc(u.category||"?")} · ${((u.size||0)/1048576).toFixed(1)} Mo${u.duplicate_of_name?" · doublon probable":""}</div><div class="sub dest" style="white-space:normal;margin-top:4px">Destination : calcul…</div><button class="btn" data-a="play">Écouter</button><button class="btn p" data-a="ok">Valider</button><button class="btn" data-a="no">Rejeter</button></div>`).join("");
+  const hasMusic=d.items.some(u=>u.category==="Musique");
+  b.innerHTML=info+'<p class="sub" style="white-space:normal;margin-bottom:8px">Valider range le fichier dans la bibliothèque (Artiste / Album) puis lance le scan de Jellyfin. Tu peux aussi l\'ajouter à une playlist : c\'est fait dès que Jellyfin l\'a indexé (environ une minute).</p>'+(hasMusic&&d.items.length>1?`<select class="pls" id="plall" style="margin:0 0 10px" aria-label="Playlist pour tous">${plOpts("Playlist pour tous les fichiers : aucune")}</select>`:"")+d.items.map(u=>`<div class="card2" data-id="${esc(u.id)}" data-cat="${esc(u.category||"")}"><div style="font-weight:600;word-break:break-word">${esc(u.original_name)}</div><div class="sub" style="white-space:normal">${esc(u.uploaded_by||"")} · ${esc(u.category||"?")} · ${((u.size||0)/1048576).toFixed(1)} Mo${u.duplicate_of_name?" · doublon probable":""}</div><div class="sub dest" style="white-space:normal;margin-top:4px">Destination : calcul…</div>${u.category==="Musique"?`<select class="pls" aria-label="Playlist">${plOpts("Ne pas ajouter à une playlist")}</select>`:""}<button class="btn" data-a="play">Écouter</button><button class="btn p" data-a="ok">Valider</button><button class="btn" data-a="no">Rejeter</button></div>`).join("");
   bindR();
+  const allSel=[...b.querySelectorAll(".card2 .pls")];
+  b.querySelectorAll(".card2 .pls").forEach(x=>x.onchange=()=>{if(x.value==="__new")plNew(x,[...allSel,...(b.querySelector("#plall")?[b.querySelector("#plall")]:[])])});
+  const pa=b.querySelector("#plall");
+  if(pa)pa.onchange=async()=>{if(pa.value==="__new")await plNew(pa,[...allSel,pa]);allSel.forEach(x=>{x.value=pa.value})};
   b.querySelectorAll(".card2").forEach(r=>{
     const id=r.dataset.id,music=r.dataset.cat==="Musique",dest=r.querySelector(".dest");
     if(music)japi("/slskd/dest/"+id).then(x=>{dest.textContent="Sera rangé dans : Musique / "+x.path+(x.exists?" (existe déjà)":"")}).catch(()=>{dest.textContent="Destination : dossier Musique"});
@@ -602,13 +623,14 @@ async function jVal(){
       catch(e){if(e.code==="exists"&&confirm("Un fichier identique existe déjà. Le remplacer ?"))return act(path,{...body,overwrite:true},msg);toast("Échec : "+e.message)}
     };
     r.querySelector('[data-a="play"]').onclick=()=>{au.pause();if(jp)jp.pause();jp=new Audio(`${cfg.jurl}/api/uploads/${id}/preview?token=${encodeURIComponent(cfg.jt)}`);jp.play().catch(()=>toast("Aperçu impossible pour ce format"))};
-    r.querySelector('[data-a="ok"]').onclick=()=>music?act("/slskd/approve/"+id,{},x=>"Rangé dans Musique / "+x.dest+". Jellyfin scanne, le titre apparaît dans Titres dans environ une minute."):act("/approve/"+id,{},()=>"Validé, Jellyfin scanne");
+    r.querySelector('[data-a="ok"]').onclick=()=>music?(()=>{const sel=r.querySelector(".pls"),pid=sel&&sel.value&&sel.value!=="__new"?sel.value:"",pn=pid?sel.options[sel.selectedIndex].text:"";return act("/slskd/approve/"+id,pid?{playlistId:pid,playlistName:pn,userId:cfg.uid}:{},x=>"Rangé dans Musique / "+x.dest+". Jellyfin scanne, le titre apparaît dans Titres dans environ une minute."+(x.playlist?" Il sera ajouté à la playlist « "+x.playlist+" » dès qu'il est indexé.":""))})():act("/approve/"+id,{},()=>"Validé, Jellyfin scanne");
     r.querySelector('[data-a="no"]').onclick=()=>act("/reject/"+id);
   });
 }
 async function jHist(){
   const d=await japi("/history"),b=$("#jb"),L={approved:"Validé",rejected:"Rejeté",pending:"En attente"};
-  b.innerHTML='<p class="sub" style="white-space:normal;margin-bottom:8px">Parcours : slskd, puis À valider, puis bibliothèque, puis Jellyfin.</p>'+(d.items.length?d.items.slice(0,40).map(u=>{const p=String(u.final_path||"").split("/").slice(-3).join(" / ");return `<div class="row"><div class="t"><span>${esc(u.original_name)}</span><span class="sub">${esc(L[u.status]||u.status)}${u.status==="approved"&&p?" · "+esc(p):""} · ${esc(String(u.updated_at||"").slice(0,16))}</span></div></div>`}).join(""):'<p class="empty">Aucun historique.</p>');
+  let tk=[];try{tk=(await japi("/slskd/playlist-tasks")).items}catch(e){}
+  b.innerHTML='<p class="sub" style="white-space:normal;margin-bottom:8px">Parcours : slskd, puis À valider, puis bibliothèque, puis Jellyfin.</p>'+(d.items.length?d.items.slice(0,40).map(u=>{const p=String(u.final_path||"").split("/").slice(-3).join(" / ");return `<div class="row"><div class="t"><span>${esc(u.original_name)}</span><span class="sub">${esc(L[u.status]||u.status)}${u.status==="approved"&&p?" · "+esc(p):""} · ${esc(String(u.updated_at||"").slice(0,16))}</span></div></div>`}).join(""):'<p class="empty">Aucun historique.</p>')+(tk.length?'<h3 style="margin:16px 0 6px">Ajouts aux playlists</h3>'+tk.map(t=>`<div class="row"><div class="t"><span>${esc(t.title||"")}</span><span class="sub">${t.done?"Ajouté à ":"En attente (Jellyfin indexe le fichier) : "}${esc(t.playlist_name||"")}</span></div></div>`).join(""):"");
 }
 
 /* Jellyup : recherche et téléchargement via slskd (admin) */
