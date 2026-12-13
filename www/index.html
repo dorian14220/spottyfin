@@ -487,11 +487,12 @@ async function settingsView(){
   try{ad=await N.AutoBridge.getStatus()}catch(e){ad={error:"extension absente"}}
   const jin=!!cfg.jt;
   main().innerHTML=`<div class="card2"><h3>Jellyfin</h3><p class="sub" style="white-space:normal">${esc(cfg.url||"")} · ${esc(cfg.name||"")}</p><button class="btn" id="s1">Déconnexion</button></div>
-  <div class="card2"><h3>Jellyup et slskd</h3><p class="sub" style="white-space:normal">${jin?"Connecté : "+esc(cfg.jurl)+" ("+esc(cfg.jname||"")+", "+esc((cfg.ju&&cfg.ju.role)||"")+")":"Non connecté : va dans Ajouter pour te connecter."}</p><button class="btn" id="s2">Tester slskd</button>${jin?'<button class="btn" id="s3">Déconnexion Jellyup</button>':""}</div>
+  <div class="card2"><h3>Jellyup et slskd</h3><p class="sub" style="white-space:normal">${jin?"Connecté : "+esc(cfg.jurl)+" ("+esc(cfg.jname||"")+", "+esc((cfg.ju&&cfg.ju.role)||"")+")":"Non connecté : va dans Ajouter pour te connecter."}</p><button class="btn" id="s2">Tester slskd</button>${jin?'<button class="btn" id="s3">Déconnexion Jellyup</button><button class="btn" id="s7">Tester les droits de Jellyup</button><p class="sub" id="s7r" style="white-space:normal;line-height:1.7;margin-top:6px"></p>':""}</div>
   <div class="card2"><h3>Application</h3><p class="sub" style="white-space:normal;line-height:1.7">Version : ${BUILD||"navigateur"}<br>Extension lecteur : ${MS?"présente":"absente"}<br>Notifications : ${esc(perm)}<br>Android Auto : ${ad.alive?"connecté":"inactif"}<br>Dernière navigation : ${esc(ad.browse||"aucune")}<br>Dernière commande : ${esc(ad.cmd||"aucune")}<br>Erreur Android Auto : ${esc(ad.error||"aucune")}<br>Dernière erreur lecteur : ${esc(DG.err)}</p><button class="btn p" id="s4">Mises à jour</button><button class="btn" id="s5">Autoriser les notifications</button><button class="btn" id="s6">Tester une notification</button></div>`;
   $("#s1").onclick=()=>{au.pause();St.queue=[];St.i=-1;cfg.token=null;save();loginView()};
   $("#s2").onclick=async()=>{if(!cfg.jt){toast("Connecte-toi d'abord dans Ajouter");return}try{await japi("/slskd/transfers");toast("slskd répond")}catch(e){toast("slskd : "+((e&&e.message)||e))}};
   if(jin)$("#s3").onclick=()=>{cfg.jt=null;save();jBadge(0);settingsView()};
+  if(jin)$("#s7").onclick=async()=>{try{const r=await japi("/slskd/perm-test");$("#s7r").innerHTML=r.tests.map(t=>(t.ok?"OK":"REFUSÉ ("+esc(t.error)+")")+" : "+esc(t.label)).join("<br>")+"<br>Jellyup tourne avec l'utilisateur n° "+esc(r.uid)}catch(e){toast("Test impossible : "+e.message)}};
   $("#s4").onclick=()=>checkUpdate(true);
   $("#s5").onclick=async()=>{try{const r=await N.LocalNotifications.requestPermissions();toast("Autorisation : "+r.display)}catch(e){toast("Indisponible")}};
   $("#s6").onclick=async()=>{try{await N.LocalNotifications.schedule({notifications:[{id:42,title:"Spottyfin",body:"Test de notification"}]});toast("Notification envoyée")}catch(e){toast("Échec : "+((e&&e.message)||e))}};
@@ -620,10 +621,10 @@ async function jVal(){
     else dest.textContent="Destination : dossier "+(r.dataset.cat||"de la catégorie");
     const act=async(path,body,msg)=>{
       try{const x=await japi(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});r.remove();jBadge(Math.max(0,JB.n-1));toast(msg?msg(x):"Fait")}
-      catch(e){if(e.code==="exists"&&confirm("Un fichier identique existe déjà. Le remplacer ?"))return act(path,{...body,overwrite:true},msg);toast("Échec : "+e.message)}
+      catch(e){if(e.code==="exists"&&confirm("Un fichier identique existe déjà. Le remplacer ?"))return act(path,{...body,overwrite:true},msg);if(e.message==="introuvable"){r.remove();toast("Ce fichier a déjà été traité : regarde dans « 4. Terminés ».");return}toast("Échec : "+e.message)}
     };
     r.querySelector('[data-a="play"]').onclick=()=>{au.pause();if(jp)jp.pause();jp=new Audio(`${cfg.jurl}/api/uploads/${id}/preview?token=${encodeURIComponent(cfg.jt)}`);jp.play().catch(()=>toast("Aperçu impossible pour ce format"))};
-    r.querySelector('[data-a="ok"]').onclick=()=>music?(()=>{const sel=r.querySelector(".pls"),pid=sel&&sel.value&&sel.value!=="__new"?sel.value:"",pn=pid?sel.options[sel.selectedIndex].text:"";return act("/slskd/approve/"+id,pid?{playlistId:pid,playlistName:pn,userId:cfg.uid}:{},x=>"Rangé dans Musique / "+x.dest+". Jellyfin scanne, le titre apparaît dans Titres dans environ une minute."+(x.playlist?" Il sera ajouté à la playlist « "+x.playlist+" » dès qu'il est indexé.":""))})():act("/approve/"+id,{},()=>"Validé, Jellyfin scanne");
+    r.querySelector('[data-a="ok"]').onclick=()=>music?(()=>{const sel=r.querySelector(".pls"),pid=sel&&sel.value&&sel.value!=="__new"?sel.value:"",pn=pid?sel.options[sel.selectedIndex].text:"";return act("/slskd/approve/"+id,pid?{playlistId:pid,playlistName:pn,userId:cfg.uid}:{},x=>"Rangé dans Musique / "+x.dest+". Jellyfin scanne, le titre apparaît dans Titres dans environ une minute."+(x.playlist?" Il sera ajouté à la playlist « "+x.playlist+" » dès qu'il est indexé.":"")+(x.playlistError?" Playlist non enregistrée : "+x.playlistError:"")+(x.warning?" Attention : "+x.warning+".":""))})():act("/approve/"+id,{},()=>"Validé, Jellyfin scanne");
     r.querySelector('[data-a="no"]').onclick=()=>act("/reject/"+id);
   });
 }
