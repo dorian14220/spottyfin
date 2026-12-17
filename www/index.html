@@ -105,7 +105,7 @@ const St={tab:"albums",view:null,queue:[],i:-1,shuffle:false,rep:0,cache:{}};
 
 const hdr=()=>`MediaBrowser Client="Spottyfin Android", Device="Navigateur", DeviceId="${cfg.dev}", Version="1.0"`+(cfg.token?`, Token="${cfg.token}"`:"");
 async function api(path,opt={}){
-  const r=await fetch(cfg.url+path,{...opt,headers:{"X-Emby-Authorization":hdr(),"Content-Type":"application/json"}});
+  const r=await fetch(cfg.url+path,{...opt,headers:{"Authorization":hdr(),"Content-Type":"application/json"}});
   if(r.status===401){cfg.token=null;save();loginView("Session expirée, reconnecte-toi.");throw new Error("401")}
   if(!r.ok)throw new Error("HTTP "+r.status);
   return r.status===204?null:r.json();
@@ -127,8 +127,8 @@ function loginView(msg=""){
     let url=$("#u").value.trim().replace(/\/+$/,"");if(!/^https?:\/\//.test(url))url="http://"+url;
     cfg.url=url;cfg.name=$("#n").value.trim();
     try{
-      const r=await fetch(url+"/Users/AuthenticateByName",{method:"POST",headers:{"X-Emby-Authorization":hdr(),"Content-Type":"application/json"},body:JSON.stringify({Username:cfg.name,Pw:$("#p").value})});
-      if(!r.ok)throw new Error(r.status===401?"Identifiants incorrects.":"Erreur serveur ("+r.status+").");
+      const r=await fetch(url+"/Users/AuthenticateByName",{method:"POST",headers:{"Authorization":hdr(),"Content-Type":"application/json"},body:JSON.stringify({Username:cfg.name,Pw:$("#p").value})});
+      if(!r.ok)throw new Error(r.status===401?"Identifiants incorrects (ou serveur Jellyfin refusant la connexion).":"Erreur serveur ("+r.status+").");
       const d=await r.json();cfg.token=d.AccessToken;cfg.uid=d.User.Id;save();shell();
     }catch(e){$("#e").textContent=e instanceof TypeError?"Serveur injoignable. Vérifie l'adresse et le CORS Jellyfin.":e.message}
   };
@@ -228,7 +228,7 @@ function detail(m,type,tracks,albums){
 }
 
 /* Lecture */
-function src(t){return `${cfg.url}/Audio/${t.Id}/universal?`+new URLSearchParams({UserId:cfg.uid,DeviceId:cfg.dev,api_key:cfg.token,Container:"opus,webm|opus,mp3,aac,m4a|aac,m4b|aac,flac,webma,webm|webma,wav,ogg",TranscodingContainer:"mp3",TranscodingProtocol:"http",AudioCodec:"aac",MaxStreamingBitrate:"140000000"})}
+function src(t){return `${cfg.url}/Audio/${t.Id}/universal?`+new URLSearchParams({UserId:cfg.uid,DeviceId:cfg.dev,ApiKey:cfg.token,api_key:cfg.token,Container:"opus,webm|opus,mp3,aac,m4a|aac,m4b|aac,flac,webma,webm|webma,wav,ogg",TranscodingContainer:"mp3",TranscodingProtocol:"http",AudioCodec:"aac",MaxStreamingBitrate:"140000000"})}
 function play(list,i){St.queue=list.slice();St.i=i;if(St.shuffle)mkOrder(i);askNotif();load(true)}
 function load(autoplay){
   const t=St.queue[St.i];if(!t)return;

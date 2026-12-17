@@ -282,7 +282,7 @@ public class AutoService extends MediaBrowserServiceCompat {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(8000);
         c.setReadTimeout(15000);
-        c.setRequestProperty("X-Emby-Authorization",
+        c.setRequestProperty("Authorization",
             "MediaBrowser Client=\"Spottyfin Auto\", Device=\"Android Auto\", DeviceId=\"spottyfin-auto\", Version=\"1.0\", Token=\"" + tok + "\"");
         int code = c.getResponseCode();
         if (code >= 400) { c.disconnect(); throw new IOException("HTTP " + code); }
