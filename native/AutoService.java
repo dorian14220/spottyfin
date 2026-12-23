@@ -1,8 +1,12 @@
 package com.spottyfin.app;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,6 +20,8 @@ import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 import androidx.media.MediaBrowserServiceCompat;
 import com.getcapacitor.JSObject;
 import java.io.ByteArrayOutputStream;
@@ -33,13 +39,15 @@ import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Bibliothèque Jellyfin et commandes pour Android Auto. La lecture reste dans l'appli. */
+/** Bibliothèque Jellyfin et commandes pour Android Auto. La lecture se fait dans l'appli, ou dans un lecteur natif de secours si elle est fermée. */
 public class AutoService extends MediaBrowserServiceCompat {
     private static AutoService instance;
     private MediaSessionCompat session;
     private final ExecutorService io = Executors.newFixedThreadPool(3);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable watchdog;
+    private static final int NOTIF_ID = 4242;
+    private static final String CHANNEL = "spottyfin_native";
     private static final long ACTIONS = PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE
         | PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
         | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_SEEK_TO
@@ -76,6 +84,78 @@ public class AutoService extends MediaBrowserServiceCompat {
         session.release();
         io.shutdownNow();
         super.onDestroy();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIF_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIF_ID, buildNotification());
+            }
+        } catch (Exception e) {
+            AutoState.lastError = "service de lecture : " + e.getMessage();
+        }
+        return START_NOT_STICKY;
+    }
+
+    private Notification buildNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Lecture", NotificationManager.IMPORTANCE_LOW));
+        }
+        Intent ai = new Intent(this, MainActivity.class);
+        int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        return new NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(AutoState.title.isEmpty() ? "Spottyfin" : AutoState.title)
+            .setContentText(AutoState.artist)
+            .setContentIntent(PendingIntent.getActivity(this, 0, ai, fl))
+            .setOngoing(true)
+            .setStyle(new androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(session.getSessionToken()))
+            .build();
+    }
+
+    static void notifyNative() {
+        AutoService s = instance;
+        if (s == null || !NativePlayer.active) return;
+        try {
+            ((NotificationManager) s.getSystemService(NOTIFICATION_SERVICE)).notify(NOTIF_ID, s.buildNotification());
+        } catch (Exception ignored) {
+        }
+    }
+
+    static void stopNative() {
+        AutoService s = instance;
+        if (s != null) {
+            try { s.stopForeground(true); } catch (Exception ignored) { }
+        }
+    }
+
+    /** Lance la lecture dans le service quand l'appli n'est pas ouverte. */
+    private void nativeStart(final String kind, final String parent, final String id, final String query) {
+        AutoState.lastCmd = "lecteur natif : " + kind + (id == null ? "" : " " + id);
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONArray items = NativePlayer.fetch(AutoService.this, kind, parent, query);
+                    if (items.length() == 0) throw new Exception("aucun titre trouvé");
+                    int start = 0;
+                    for (int k = 0; id != null && k < items.length(); k++) {
+                        if (id.equals(items.getJSONObject(k).optString("Id"))) { start = k; break; }
+                    }
+                    ContextCompat.startForegroundService(AutoService.this, new Intent(AutoService.this, AutoService.class));
+                    NativePlayer.start(AutoService.this, items, start);
+                } catch (Exception e) {
+                    AutoState.lastError = "lecteur natif : " + e.getMessage();
+                    AutoState.error = "Échec : " + e.getMessage();
+                    AutoState.waiting = false;
+                    apply();
+                }
+            }
+        });
     }
 
     static boolean alive() {
@@ -146,26 +226,29 @@ public class AutoService extends MediaBrowserServiceCompat {
     }
 
     private class Cb extends MediaSessionCompat.Callback {
-        @Override public void onPlay() { send("play", null, null, null, null, 0); }
-        @Override public void onPause() { send("pause", null, null, null, null, 0); }
-        @Override public void onStop() { send("pause", null, null, null, null, 0); }
-        @Override public void onSkipToNext() { send("next", null, null, null, null, 0); }
-        @Override public void onSkipToPrevious() { send("prev", null, null, null, null, 0); }
-        @Override public void onSeekTo(long pos) { send("seek", null, null, null, null, pos); }
+        @Override public void onPlay() { if (NativePlayer.active) NativePlayer.resume(); else send("play", null, null, null, null, 0); }
+        @Override public void onPause() { if (NativePlayer.active) NativePlayer.pause(); else send("pause", null, null, null, null, 0); }
+        @Override public void onStop() { if (NativePlayer.active) NativePlayer.pause(); else send("pause", null, null, null, null, 0); }
+        @Override public void onSkipToNext() { if (NativePlayer.active) NativePlayer.next(); else send("next", null, null, null, null, 0); }
+        @Override public void onSkipToPrevious() { if (NativePlayer.active) NativePlayer.prev(); else send("prev", null, null, null, null, 0); }
+        @Override public void onSeekTo(long pos) { if (NativePlayer.active) NativePlayer.seek(pos); else send("seek", null, null, null, null, pos); }
 
         @Override
         public void onPlayFromMediaId(String mediaId, Bundle extras) {
             String[] p = mediaId.split("\\|", -1);
             if (p.length >= 4 && p[0].equals("track")) {
                 loading();
-                send("playTrack", p[1], p[2], p[3], null, 0);
+                if (AutoBridgePlugin.instance != null) send("playTrack", p[1], p[2], p[3], null, 0);
+                else nativeStart(p[2], p[3], p[1], null);
             }
         }
 
         @Override
         public void onPlayFromSearch(String query, Bundle extras) {
             loading();
-            send("search", null, null, null, query == null ? "" : query, 0);
+            String q = query == null ? "" : query;
+            if (AutoBridgePlugin.instance != null) send("search", null, null, null, q, 0);
+            else nativeStart("search", null, null, q);
         }
     }
 
@@ -241,13 +324,13 @@ public class AutoService extends MediaBrowserServiceCompat {
         }
         JSONArray items;
         try {
-            items = new JSONObject(get(base + path, tok)).getJSONArray("Items");
+            items = new JSONObject(httpGet(base + path, tok)).getJSONArray("Items");
         } catch (Exception e) {
             if (!pid.startsWith("playlist|")) throw e;
             items = new JSONArray();
         }
         if (items.length() == 0 && pid.startsWith("playlist|")) {
-            items = new JSONObject(get(base + "/Users/" + uid + "/Items?ParentId=" + parent
+            items = new JSONObject(httpGet(base + "/Users/" + uid + "/Items?ParentId=" + parent
                 + "&IncludeItemTypes=Audio&Limit=300", tok)).getJSONArray("Items");
         }
         for (int i = 0; i < items.length(); i++) {
@@ -278,7 +361,7 @@ public class AutoService extends MediaBrowserServiceCompat {
         return l;
     }
 
-    private String get(String url, String tok) throws IOException {
+    static String httpGet(String url, String tok) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(8000);
         c.setReadTimeout(15000);

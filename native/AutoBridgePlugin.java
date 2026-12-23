@@ -63,6 +63,7 @@ public class AutoBridgePlugin extends Plugin {
             if (AutoState.has && AutoState.playing) {
                 AutoState.waiting = false;
                 AutoState.error = "";
+                if (NativePlayer.active) NativePlayer.stop();
             }
             AutoService.refresh();
         } catch (Exception ignored) {
@@ -82,6 +83,7 @@ public class AutoBridgePlugin extends Plugin {
     public void getStatus(PluginCall call) {
         JSObject o = new JSObject();
         o.put("alive", AutoService.alive());
+        o.put("native", NativePlayer.active);
         o.put("browse", AutoState.lastBrowse);
         o.put("error", AutoState.lastError);
         o.put("cmd", AutoState.lastCmd);
